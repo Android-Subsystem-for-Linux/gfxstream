@@ -18,6 +18,13 @@
 #include <GLES2/gl2ext.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
+#include <dlfcn.h>
+#ifndef EGL_NATIVE_BUFFER_ANDROID
+#define EGL_NATIVE_BUFFER_ANDROID 0x3140
+#endif
+#endif
 
 #include <cmath>
 #include <glm/gtc/type_ptr.hpp>
@@ -1061,6 +1068,11 @@ bool ColorBufferGl::blitFromCurrentReadBuffer() {
         // Restore previous viewport.
         s_gles2.glViewport(vport[0], vport[1], vport[2], vport[3]);
         unbindFbo();
+#ifdef __ANDROID__
+        if (m_importedMemory) {
+            s_gles2.glFlush();
+        }
+#endif
     }
 
     return true;
@@ -1386,6 +1398,98 @@ bool ColorBufferGl::importMemory(ManagedDescriptor externalDescriptor, uint64_t 
 
     return true;
 }
+
+#ifdef __ANDROID__
+bool ColorBufferGl::importAndroidHardwareBuffer(void* ahb) {
+    if (!ahb) {
+        return false;
+    }
+    RecursiveScopedContextBind context(m_helper);
+    if (!context.isOk()) {
+        GFXSTREAM_ERROR("Failed to bind context in ColorBufferGl::importAndroidHardwareBuffer()");
+        return false;
+    }
+
+    using GetNativeClientBufferFn = EGLClientBuffer(EGLAPIENTRY*)(const AHardwareBuffer*);
+    static GetNativeClientBufferFn sGetNativeClientBuffer = []() -> GetNativeClientBufferFn {
+        void* libEgl = dlopen("libEGL.so", RTLD_LAZY | RTLD_LOCAL);
+        if (!libEgl) {
+            return nullptr;
+        }
+        using EglGetProcAddressFn = void* (*)(const char*);
+        auto getProc = reinterpret_cast<EglGetProcAddressFn>(dlsym(libEgl, "eglGetProcAddress"));
+        if (!getProc) {
+            return nullptr;
+        }
+        return reinterpret_cast<GetNativeClientBufferFn>(
+            getProc("eglGetNativeClientBufferANDROID"));
+    }();
+    if (!sGetNativeClientBuffer) {
+        GFXSTREAM_ERROR("eglGetNativeClientBufferANDROID unavailable");
+        return false;
+    }
+
+    EGLClientBuffer clientBuf =
+        sGetNativeClientBuffer(reinterpret_cast<const AHardwareBuffer*>(ahb));
+    if (!clientBuf) {
+        GFXSTREAM_ERROR("eglGetNativeClientBufferANDROID returned null for AHB %p", ahb);
+        return false;
+    }
+
+    const EGLint attrs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+    EGLImageKHR image = s_egl.eglCreateImageKHR(
+        m_display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, clientBuf, attrs);
+    if (image == EGL_NO_IMAGE_KHR) {
+        GFXSTREAM_ERROR("eglCreateImageKHR(EGL_NATIVE_BUFFER_ANDROID) failed (err=0x%x)",
+                        s_egl.eglGetError());
+        return false;
+    }
+
+    auto cbFormatOpenglParamsOpt = GetFormatOpenglParameters(m_format);
+    if (!cbFormatOpenglParamsOpt) {
+        const std::string formatString = ToString(m_format);
+        GFXSTREAM_ERROR("Unsupported format:%s.", formatString.c_str());
+        s_egl.eglDestroyImageKHR(m_display, image);
+        return false;
+    }
+    FormatOpenglParams& cbFormatOpenglParams = *cbFormatOpenglParamsOpt;
+    if (s_egl.eglSetImageInfoANDROID(m_display, image, m_width, m_height,
+                                     cbFormatOpenglParams.internalFormat) != EGL_TRUE) {
+        GFXSTREAM_ERROR("eglSetImageInfoANDROID failed in ColorBufferGl::importAndroidHardwareBuffer()");
+        s_egl.eglDestroyImageKHR(m_display, image);
+        return false;
+    }
+
+    if (m_fbo) {
+        s_gles2.glDeleteFramebuffers(1, &m_fbo);
+        m_fbo = 0;
+    }
+    if (m_scaleRotationFbo) {
+        s_gles2.glDeleteFramebuffers(1, &m_scaleRotationFbo);
+        m_scaleRotationFbo = 0;
+    }
+    if (m_yuv_conversion_fbo) {
+        s_gles2.glDeleteFramebuffers(1, &m_yuv_conversion_fbo);
+        m_yuv_conversion_fbo = 0;
+    }
+
+    s_gles2.glBindTexture(GL_TEXTURE_2D, m_tex);
+    if (m_BRSwizzle) {
+        s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_BLUE);
+        s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
+        m_BRSwizzle = false;
+    }
+    if (m_eglImage) {
+        s_egl.eglDestroyImageKHR(m_display, m_eglImage);
+    }
+
+    m_eglImage = image;
+    m_needFboReattach = true;
+    m_importedMemory = true;
+    s_gles2.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, reinterpret_cast<GLeglImageOES>(m_eglImage));
+    return true;
+}
+#endif
 
 bool ColorBufferGl::importEglNativePixmap(void* pixmap, bool preserveContent) {
     EGLImageKHR image = s_egl.eglCreateImageKHR(m_display, EGL_NO_CONTEXT, EGL_NATIVE_PIXMAP_KHR, pixmap, nullptr);

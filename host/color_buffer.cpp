@@ -23,6 +23,9 @@
 #include "vulkan/color_buffer_vk.h"
 #include "vulkan/vk_common_operations.h"
 #include <cinttypes>
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
+#endif
 
 namespace gfxstream {
 namespace host {
@@ -53,6 +56,27 @@ GfxstreamFormat GfxstreamFormatFromUint32(uint32_t value) {
 uint32_t GfxstreamFormatToUint32(GfxstreamFormat format) {
     return static_cast<uint32_t>(format);
 }
+
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+uint32_t gfxstreamFormatToAhbFormat(GfxstreamFormat format) {
+    switch (format) {
+        case GfxstreamFormat::R8G8B8A8_UNORM:
+            return AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+        case GfxstreamFormat::R8G8B8X8_UNORM:
+            return AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM;
+        case GfxstreamFormat::R5G6B5_UNORM:
+            return AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM;
+        case GfxstreamFormat::B8G8R8A8_UNORM:
+            return 5;  // HAL_PIXEL_FORMAT_BGRA_8888
+        case GfxstreamFormat::R16G16B16A16_FLOAT:
+            return AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT;
+        case GfxstreamFormat::R10G10B10A2_UNORM:
+            return AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM;
+        default:
+            return 0;
+    }
+}
+#endif
 
 }  // namespace
 
@@ -115,6 +139,18 @@ class ColorBuffer::Impl : public LazySnapshotObj<ColorBuffer::Impl> {
    private:
     Impl(HandleType, uint32_t width, uint32_t height, GfxstreamFormat format);
 
+   public:
+    ~Impl() {
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+        mColorBufferGl.reset();
+        if (mOwnedAhb) {
+            AHardwareBuffer_release(mOwnedAhb);
+            mOwnedAhb = nullptr;
+        }
+#endif
+    }
+
+   private:
     const HandleType mHandle;
     const uint32_t mWidth;
     const uint32_t mHeight;
@@ -123,6 +159,9 @@ class ColorBuffer::Impl : public LazySnapshotObj<ColorBuffer::Impl> {
 #if GFXSTREAM_ENABLE_HOST_GLES
     // If GL emulation is enabled.
     std::unique_ptr<ColorBufferGl> mColorBufferGl;
+#ifdef __ANDROID__
+    AHardwareBuffer* mOwnedAhb = nullptr;
+#endif
 #endif
 
     // If Vk emulation is enabled.
@@ -198,6 +237,17 @@ std::unique_ptr<ColorBuffer::Impl> ColorBuffer::Impl::create(
         colorBuffer->touch();
         auto memoryExport = emulationVk->exportColorBufferMemory(handle);
         if (memoryExport) {
+#ifdef __ANDROID__
+            if (memoryExport->handleInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB) {
+                if (colorBuffer->mColorBufferGl->importAndroidHardwareBuffer(
+                        reinterpret_cast<void*>(
+                            static_cast<uintptr_t>(memoryExport->handleInfo.handle)))) {
+                    colorBuffer->mGlAndVkAreSharingExternalMemory = true;
+                } else {
+                    GFXSTREAM_ERROR("Failed to import AHB to ColorBufferGl:%d", handle);
+                }
+            } else
+#endif
             if (colorBuffer->mColorBufferGl->importMemory(
                     memoryExport->handleInfo.toManagedDescriptor(), memoryExport->size,
                     memoryExport->dedicatedAllocation, memoryExport->linearTiling)) {
@@ -207,6 +257,35 @@ std::unique_ptr<ColorBuffer::Impl> ColorBuffer::Impl::create(
             }
         }
     }
+#ifdef __ANDROID__
+    if ((!stream || vkSnapshotEnabled) && colorBuffer->mColorBufferGl &&
+        !colorBuffer->mColorBufferVk && shouldAttemptExternalMemorySharing(format)) {
+        const uint32_t ahbFmt = gfxstreamFormatToAhbFormat(format);
+        if (ahbFmt != 0 && width > 0 && height > 0) {
+            AHardwareBuffer_Desc desc = {
+                .width = width,
+                .height = height,
+                .layers = 1,
+                .format = ahbFmt,
+                .usage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
+                         AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+                         AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY,
+            };
+            AHardwareBuffer* ahb = nullptr;
+            if (AHardwareBuffer_allocate(&desc, &ahb) != 0 || !ahb) {
+                desc.usage &= ~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+                AHardwareBuffer_allocate(&desc, &ahb);
+            }
+            if (ahb) {
+                if (colorBuffer->mColorBufferGl->importAndroidHardwareBuffer(ahb)) {
+                    colorBuffer->mOwnedAhb = ahb;
+                } else {
+                    AHardwareBuffer_release(ahb);
+                }
+            }
+        }
+    }
+#endif
 #endif
 
     if (colorBuffer->mColorBufferVk && stream) {
@@ -553,6 +632,19 @@ bool ColorBuffer::Impl::invalidateForVk() {
 
 std::optional<BlobDescriptorInfo> ColorBuffer::Impl::exportBlob() {
     if (!mColorBufferVk) {
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+        if (mOwnedAhb) {
+            return BlobDescriptorInfo{
+                .descriptorInfo =
+                    {
+                        .descriptor = reinterpret_cast<ExternalHandleType>(mOwnedAhb),
+                        .streamHandleType = STREAM_HANDLE_TYPE_PLATFORM_AHB,
+                    },
+                .caching = 0,
+                .vulkanInfoOpt = std::nullopt,
+            };
+        }
+#endif
         return std::nullopt;
     }
 
