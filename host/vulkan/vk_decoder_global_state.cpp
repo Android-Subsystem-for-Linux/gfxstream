@@ -7698,7 +7698,9 @@ class VkDecoderGlobalState::Impl {
         }
         vk->vkGetImageSubresourceLayout(device, targetImage, &subresource, pLayout);
 #ifdef __ANDROID__
-        if (pLayout && pLayout->rowPitch == 0) {
+        // A driver that defers the layout leaves it unresolved until bind (reporting rowPitch=0, or
+        // size=0 with a clamped pitch=1 in Turnip's fdl_pitch); answer with the AHB's stride.
+        if (pLayout && (pLayout->rowPitch == 0 || pLayout->size == 0)) {
             std::lock_guard<std::mutex> lock(mMutex);
             auto* dlInfo = gfxstream::base::find(mImageInfo, image);
             if (dlInfo && dlInfo->deferredLayout.rowPitch > 0) {
@@ -7755,7 +7757,8 @@ class VkDecoderGlobalState::Impl {
         }
         getImageSubresourceLayout2(vk, device, targetImage, &subresource, pLayout);
 #ifdef __ANDROID__
-        if (pLayout && pLayout->subresourceLayout.rowPitch == 0) {
+        if (pLayout &&
+            (pLayout->subresourceLayout.rowPitch == 0 || pLayout->subresourceLayout.size == 0)) {
             std::lock_guard<std::mutex> lock(mMutex);
             auto* dlInfo = gfxstream::base::find(mImageInfo, image);
             if (dlInfo && dlInfo->deferredLayout.rowPitch > 0) {
@@ -10534,6 +10537,75 @@ class VkDecoderGlobalState::Impl {
             res = vk->vkQueueSubmit2(unboxed_queue, submitCount, pSubmits, fence);
         } else if (vk->vkQueueSubmit2KHR) {
             res = vk->vkQueueSubmit2KHR(unboxed_queue, submitCount, pSubmits, fence);
+        } else if (vk->vkQueueSubmit) {
+            std::vector<VkSubmitInfo> legacySubmits(submitCount);
+            std::vector<VkTimelineSemaphoreSubmitInfo> timelineInfos(submitCount);
+            std::vector<std::vector<VkSemaphore>> waitSems(submitCount);
+            std::vector<std::vector<VkPipelineStageFlags>> waitStages(submitCount);
+            std::vector<std::vector<uint64_t>> waitValues(submitCount);
+            std::vector<std::vector<VkCommandBuffer>> cmdBufs(submitCount);
+            std::vector<std::vector<VkSemaphore>> signalSems(submitCount);
+            std::vector<std::vector<uint64_t>> signalValues(submitCount);
+            for (uint32_t i = 0; i < submitCount; ++i) {
+                const auto& s = pSubmits[i];
+                bool hasTimeline = false;
+                waitSems[i].reserve(s.waitSemaphoreInfoCount);
+                waitStages[i].reserve(s.waitSemaphoreInfoCount);
+                waitValues[i].reserve(s.waitSemaphoreInfoCount);
+                for (uint32_t j = 0; j < s.waitSemaphoreInfoCount; ++j) {
+                    waitSems[i].push_back(s.pWaitSemaphoreInfos[j].semaphore);
+                    VkPipelineStageFlags stage = static_cast<VkPipelineStageFlags>(
+                        s.pWaitSemaphoreInfos[j].stageMask & 0x7fffffffULL);
+                    if (stage == 0) {
+                        stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+                    }
+                    waitStages[i].push_back(stage);
+                    waitValues[i].push_back(s.pWaitSemaphoreInfos[j].value);
+                    if (s.pWaitSemaphoreInfos[j].value != 0) {
+                        hasTimeline = true;
+                    }
+                }
+                cmdBufs[i].reserve(s.commandBufferInfoCount);
+                for (uint32_t j = 0; j < s.commandBufferInfoCount; ++j) {
+                    cmdBufs[i].push_back(s.pCommandBufferInfos[j].commandBuffer);
+                }
+                signalSems[i].reserve(s.signalSemaphoreInfoCount);
+                signalValues[i].reserve(s.signalSemaphoreInfoCount);
+                for (uint32_t j = 0; j < s.signalSemaphoreInfoCount; ++j) {
+                    signalSems[i].push_back(s.pSignalSemaphoreInfos[j].semaphore);
+                    signalValues[i].push_back(s.pSignalSemaphoreInfos[j].value);
+                    if (s.pSignalSemaphoreInfos[j].value != 0) {
+                        hasTimeline = true;
+                    }
+                }
+                const void* nextPtr = nullptr;
+                if (hasTimeline) {
+                    timelineInfos[i] = VkTimelineSemaphoreSubmitInfo{
+                        .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
+                        .pNext = nullptr,
+                        .waitSemaphoreValueCount = static_cast<uint32_t>(waitValues[i].size()),
+                        .pWaitSemaphoreValues =
+                            waitValues[i].empty() ? nullptr : waitValues[i].data(),
+                        .signalSemaphoreValueCount = static_cast<uint32_t>(signalValues[i].size()),
+                        .pSignalSemaphoreValues =
+                            signalValues[i].empty() ? nullptr : signalValues[i].data(),
+                    };
+                    nextPtr = &timelineInfos[i];
+                }
+                legacySubmits[i] = VkSubmitInfo{
+                    .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                    .pNext = nextPtr,
+                    .waitSemaphoreCount = static_cast<uint32_t>(waitSems[i].size()),
+                    .pWaitSemaphores = waitSems[i].empty() ? nullptr : waitSems[i].data(),
+                    .pWaitDstStageMask = waitStages[i].empty() ? nullptr : waitStages[i].data(),
+                    .commandBufferCount = static_cast<uint32_t>(cmdBufs[i].size()),
+                    .pCommandBuffers = cmdBufs[i].empty() ? nullptr : cmdBufs[i].data(),
+                    .signalSemaphoreCount = static_cast<uint32_t>(signalSems[i].size()),
+                    .pSignalSemaphores = signalSems[i].empty() ? nullptr : signalSems[i].data(),
+                };
+            }
+            res = vk->vkQueueSubmit(unboxed_queue, submitCount,
+                                    legacySubmits.empty() ? nullptr : legacySubmits.data(), fence);
         } else {
             GFXSTREAM_FATAL("%s: function implementation cannot be found!", __func__);
         }
