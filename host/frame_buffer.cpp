@@ -2639,16 +2639,14 @@ std::vector<HandleType> FrameBuffer::Impl::cleanupProcGLObjects_locked(uint64_t 
         // the guest process, to give the correct reference count.
         // (Note that a color buffer can be shared across guest processes.)
         {
-            if (!m_guestManagedColorBufferLifetime) {
-                auto procIte = m_procOwnedColorBuffers.find(puid);
-                if (procIte != m_procOwnedColorBuffers.end()) {
-                    for (auto cb : procIte->second) {
-                        if (closeColorBufferLocked(cb, forced)) {
-                            colorBuffersToCleanup.push_back(cb);
-                        }
+            auto procIte = m_procOwnedColorBuffers.find(puid);
+            if (procIte != m_procOwnedColorBuffers.end()) {
+                for (auto cb : procIte->second) {
+                    if (closeColorBufferLocked(cb, forced)) {
+                        colorBuffersToCleanup.push_back(cb);
                     }
-                    m_procOwnedColorBuffers.erase(procIte);
                 }
+                m_procOwnedColorBuffers.erase(procIte);
             }
         }
     }
