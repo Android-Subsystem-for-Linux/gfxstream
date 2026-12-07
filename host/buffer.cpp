@@ -82,7 +82,7 @@ std::unique_ptr<Buffer::Impl> Buffer::Impl::create(gl::EmulationGl* emulationGl,
 #endif
 
     if (emulationVk) {
-        const bool vulkanOnly = emulationGl == nullptr;
+        const bool vulkanOnly = true;
 
         buffer->mBufferVk = vk::BufferVk::create(*emulationVk, handle, size, vulkanOnly);
         if (!buffer->mBufferVk) {

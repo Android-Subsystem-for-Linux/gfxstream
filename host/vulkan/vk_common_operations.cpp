@@ -2057,12 +2057,16 @@ AhbShapeKey VkEmulation::computeAhbShapeKey(const VkImageCreateInfo* imageCreate
     if (ahbUsage == 0) {
         ahbUsage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
     }
+    const uint32_t ahbFormat = vk_util::vkFormatToAhbFormat(resolvedFormat);
+    if (ahbFormat != 0 && ahbFormat < 0x30) {
+        ahbUsage |= AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+    }
 
     return AhbShapeKey{
         .width = imageCreateInfo->extent.width,
         .height = imageCreateInfo->extent.height,
         .layers = 1,
-        .ahbFormat = vk_util::vkFormatToAhbFormat(resolvedFormat),
+        .ahbFormat = ahbFormat,
         .ahbUsage = ahbUsage,
     };
 }
@@ -2111,14 +2115,24 @@ AHardwareBuffer* VkEmulation::allocAhb(const VkImageCreateInfo* imageCreateInfo)
     const uint64_t initialUsage = desc.usage;
     AHardwareBuffer* ahb = nullptr;
     int ahbRes = AHardwareBuffer_allocate(&desc, &ahb);
-    if ((ahbRes != 0 || !ahb) && (desc.usage & AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) != 0) {
+    if ((ahbRes != 0 || !ahb) && (initialUsage & AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY) != 0) {
+        desc.usage = initialUsage & ~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+        ahb = nullptr;
+        ahbRes = AHardwareBuffer_allocate(&desc, &ahb);
+    }
+    if ((ahbRes != 0 || !ahb) && (initialUsage & AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) != 0) {
         // Some Gralloc implementations register high-bit-depth formats (such as RGBA_FP16 or
         // RGB10A2) only under GPU_SAMPLED_IMAGE and reject GPU_FRAMEBUFFER, even though the host
         // Vulkan driver supports rendering to the imported buffer.
-        desc.usage = (desc.usage & ~AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) |
+        desc.usage = (initialUsage & ~AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) |
                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
         ahb = nullptr;
         ahbRes = AHardwareBuffer_allocate(&desc, &ahb);
+        if ((ahbRes != 0 || !ahb) && (desc.usage & AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY) != 0) {
+            desc.usage &= ~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+            ahb = nullptr;
+            ahbRes = AHardwareBuffer_allocate(&desc, &ahb);
+        }
     }
     if (ahbRes != 0 || !ahb) {
         GFXSTREAM_WARNING(
