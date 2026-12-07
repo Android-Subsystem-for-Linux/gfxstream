@@ -208,6 +208,9 @@ class ColorBufferGl {
     // via GL_EXT_memory_objects
     bool importMemory(gfxstream::base::ManagedDescriptor externalDescriptor, uint64_t size,
                       bool dedicated, bool linearTiling);
+#ifdef __ANDROID__
+    bool importAndroidHardwareBuffer(void* ahb);
+#endif
     // Change to EGL native pixmap
     bool importEglNativePixmap(void* pixmap, bool preserveContent);
 

@@ -2151,12 +2151,16 @@ AhbShapeKey VkEmulation::computeAhbShapeKey(const VkImageCreateInfo* imageCreate
     if (ahbUsage == 0) {
         ahbUsage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
     }
+    const uint32_t ahbFormat = vk_util::vkFormatToAhbFormat(resolvedFormat);
+    if (ahbFormat != 0 && ahbFormat < 0x30) {
+        ahbUsage |= AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+    }
 
     return AhbShapeKey{
         .width = imageCreateInfo->extent.width,
         .height = imageCreateInfo->extent.height,
         .layers = 1,
-        .ahbFormat = vk_util::vkFormatToAhbFormat(resolvedFormat),
+        .ahbFormat = ahbFormat,
         .ahbUsage = ahbUsage,
     };
 }
@@ -2204,6 +2208,10 @@ AHardwareBuffer* VkEmulation::allocAhb(const VkImageCreateInfo* imageCreateInfo)
 
     AHardwareBuffer* ahb = nullptr;
     int ahbRes = AHardwareBuffer_allocate(&desc, &ahb);
+    if ((ahbRes != 0 || !ahb) && (desc.usage & AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY)) {
+        desc.usage &= ~AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY;
+        ahbRes = AHardwareBuffer_allocate(&desc, &ahb);
+    }
     if (ahbRes != 0 || !ahb) {
         GFXSTREAM_WARNING("AHardwareBuffer_allocate failed (err=%d) for %ux%u.", ahbRes,
                           imageCreateInfo->extent.width, imageCreateInfo->extent.height);

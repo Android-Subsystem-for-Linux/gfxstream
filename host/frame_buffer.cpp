@@ -18,6 +18,9 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#endif
 #if defined(__linux__)
 #include <sys/resource.h>
 #endif
@@ -1525,6 +1528,36 @@ std::unique_ptr<FrameBuffer::Impl> FrameBuffer::Impl::Create(FrameBuffer* frameb
         }
 #endif
     }
+
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+    if (!vulkanInteropSupported && impl->m_emulationVk && impl->m_emulationGl &&
+        impl->m_emulationVk->getExternalMemoryMode() == vk::ExternalMemory::Mode::AndroidAHB) {
+        void* libEgl = dlopen("libEGL.so", RTLD_LAZY | RTLD_LOCAL);
+        if (libEgl) {
+            using EglGetProcAddressFn = void* (*)(const char*);
+            using EglGetDisplayFn = EGLDisplay (*)(EGLNativeDisplayType);
+            using EglQueryStringFn = const char* (*)(EGLDisplay, EGLint);
+            auto getProc =
+                reinterpret_cast<EglGetProcAddressFn>(dlsym(libEgl, "eglGetProcAddress"));
+            auto getDisplay =
+                reinterpret_cast<EglGetDisplayFn>(dlsym(libEgl, "eglGetDisplay"));
+            auto queryString =
+                reinterpret_cast<EglQueryStringFn>(dlsym(libEgl, "eglQueryString"));
+            EGLDisplay nativeDpy =
+                getDisplay ? getDisplay(EGL_DEFAULT_DISPLAY) : EGL_NO_DISPLAY;
+            const char* exts = (queryString && nativeDpy != EGL_NO_DISPLAY)
+                                   ? queryString(nativeDpy, EGL_EXTENSIONS)
+                                   : nullptr;
+            if (getProc && getProc("eglGetNativeClientBufferANDROID") && exts &&
+                strstr(exts, "EGL_ANDROID_image_native_buffer") &&
+                strstr(exts, "EGL_ANDROID_get_native_client_buffer")) {
+                vulkanInteropSupported = true;
+                GFXSTREAM_INFO("Enabling Android AHB GL-VK zero-copy interop via EGLImage.");
+            }
+            dlclose(libEgl);
+        }
+    }
+#endif
 
     if (gfxstream::base::getEnvironmentVariable("ANDROID_EMU_VK_ICD") == "lavapipe"
             || gfxstream::base::getEnvironmentVariable("ANDROID_EMU_VK_ICD") == "swiftshader") {
