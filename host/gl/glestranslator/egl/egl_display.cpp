@@ -614,7 +614,7 @@ bool EglDisplay::addConfig(void* opaque, const EglOS::ConfigInfo* info) {
         info->green_size > 8 ||
         info->blue_size > 8 ||
         info->depth_size < 24 ||
-        info->stencil_size < 8 ||
+        (info->stencil_size != 0 && info->stencil_size < 8) ||
         info->samples_per_pixel > 2) {
         return false;
     }
