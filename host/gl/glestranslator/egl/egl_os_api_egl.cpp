@@ -691,9 +691,21 @@ void EglOsEglDisplay::queryConfigs(int renderableType,
         ((EglOsEglPixelFormat*)configInfo.frmt)->mGreenSize = configInfo.green_size;
         ((EglOsEglPixelFormat*)configInfo.frmt)->mBlueSize = configInfo.blue_size;
 #endif // __APPLE__
+        const bool offerNoStencil =
+            configInfo.red_size == 8 && configInfo.green_size == 8 && configInfo.blue_size == 8 &&
+            (configInfo.alpha_size == 0 || configInfo.alpha_size == 8) &&
+            configInfo.depth_size >= 16 && configInfo.stencil_size > 0 &&
+            configInfo.samples_per_pixel == 0;
         if (!addConfigFunc(addConfigOpaque, &configInfo)) {
             GFXSTREAM_INFO("%s: Host EGL config %p was not added", __func__, cfg);
             delete configInfo.frmt;
+        } else if (offerNoStencil) {
+            EglOS::ConfigInfo noStencil = configInfo;
+            noStencil.stencil_size = 0;
+            noStencil.frmt = configInfo.frmt->clone();
+            if (!addConfigFunc(addConfigOpaque, &noStencil)) {
+                delete noStencil.frmt;
+            }
         }
     }
     D("Host gets %d configs\n", numConfigs);
