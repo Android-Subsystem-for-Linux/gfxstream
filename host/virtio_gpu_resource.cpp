@@ -15,6 +15,9 @@
 #include "virtio_gpu_resource.h"
 
 #include <drm/drm_fourcc.h>
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
+#endif
 
 #include <cinttypes>
 #include <limits>
@@ -144,6 +147,12 @@ VirtioGpuResourceType GetResourceType(const struct stream_renderer_import_data& 
 int fillExportHandle(struct stream_renderer_handle* outHandle, BlobDescriptorType& descriptorInfo) {
 #ifdef __ANDROID__
     auto rawDescriptor = descriptorInfo.handle;
+    if (descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB) {
+        if (rawDescriptor == 0) {
+            return -EINVAL;
+        }
+        descriptorInfo.handle = 0;
+    }
 #else
     auto rawDescriptorOpt = descriptorInfo.descriptor.release();
     if (!rawDescriptorOpt) {
@@ -245,6 +254,14 @@ std::optional<VirtioGpuResource> VirtioGpuResource::Create(
             GFXSTREAM_ERROR("failed to create blob resource: unhandled type.");
             return std::nullopt;
         }
+#ifdef __ANDROID__
+        if (descriptorInfoOpt &&
+            descriptorInfoOpt->descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB &&
+            descriptorInfoOpt->descriptorInfo.handle != 0) {
+            AHardwareBuffer_acquire(reinterpret_cast<AHardwareBuffer*>(
+                static_cast<uintptr_t>(descriptorInfoOpt->descriptorInfo.handle)));
+        }
+#endif
 
         resource = std::move(*resourceOpt);
     } else {
@@ -354,6 +371,18 @@ int VirtioGpuResource::Destroy() {
     } else if (mResourceType == VirtioGpuResourceType::COLOR_BUFFER) {
         FrameBuffer::getFB()->closeColorBuffer(mId);
     }
+#ifdef __ANDROID__
+    if (mBlobMemory && std::holds_alternative<ExternalMemoryInfo>(*mBlobMemory)) {
+        auto& info = std::get<ExternalMemoryInfo>(*mBlobMemory);
+        if (info &&
+            info->descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB &&
+            info->descriptorInfo.handle != 0) {
+            AHardwareBuffer_release(reinterpret_cast<AHardwareBuffer*>(
+                static_cast<uintptr_t>(info->descriptorInfo.handle)));
+            info->descriptorInfo.handle = 0;
+        }
+    }
+#endif
     return 0;
 }
 
@@ -913,6 +942,13 @@ int VirtioGpuResource::ExportBlob(struct stream_renderer_handle* outHandle) {
         if (!descriptorInfoOpt) {
             return -EINVAL;
         }
+#ifdef __ANDROID__
+        if (descriptorInfoOpt->descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB &&
+            descriptorInfoOpt->descriptorInfo.handle != 0) {
+            AHardwareBuffer_acquire(reinterpret_cast<AHardwareBuffer*>(
+                static_cast<uintptr_t>(descriptorInfoOpt->descriptorInfo.handle)));
+        }
+#endif
         return fillExportHandle(outHandle, descriptorInfoOpt->descriptorInfo);
     }
 

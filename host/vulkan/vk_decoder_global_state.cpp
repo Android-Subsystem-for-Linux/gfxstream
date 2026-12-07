@@ -13159,7 +13159,15 @@ class VkDecoderGlobalState::Impl {
 #ifdef __ANDROID__
             case ExternalMemory::Mode::AndroidAHB: {
                 if (info && info->boundColorBuffer.has_value()) {
-                    return m_vkEmulation->dupColorBufferExtMemoryHandle(*info->boundColorBuffer);
+                    auto cbHandle =
+                        m_vkEmulation->dupColorBufferExtMemoryHandle(*info->boundColorBuffer);
+                    if (cbHandle &&
+                        cbHandle->streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB &&
+                        cbHandle->handle != 0) {
+                        AHardwareBuffer_acquire(reinterpret_cast<AHardwareBuffer*>(
+                            static_cast<uintptr_t>(cbHandle->handle)));
+                    }
+                    return cbHandle;
                 }
                 if (!vk->vkGetMemoryAndroidHardwareBufferANDROID) {
                     GFXSTREAM_ERROR("%s: External memory function not supported.", __func__);
