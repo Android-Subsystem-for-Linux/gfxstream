@@ -20,6 +20,10 @@
 #include "gfxstream/system/System.h"
 #include "gfxstream/common/logging.h"
 
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
+
 #include <sstream>
 
 using gfxstream::base::AutoLock;
@@ -236,7 +240,28 @@ class SharedLibraries {
 
     ~SharedLibraries() = default;
 
+    void setExternalHandle(void* handle) { mExternalHandle = handle; }
+
     void* dlsym(const char* name) {
+#ifndef _WIN32
+        if (mExternalHandle) {
+            if (void* funcPtr = ::dlsym(mExternalHandle, name)) {
+                return funcPtr;
+            }
+            auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+                ::dlsym(mExternalHandle, "vkGetInstanceProcAddr"));
+            if (!gipa) {
+                gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+                    ::dlsym(mExternalHandle, "vk_icdGetInstanceProcAddr"));
+            }
+            if (gipa) {
+                if (void* funcPtr = reinterpret_cast<void*>(gipa(nullptr, name))) {
+                    return funcPtr;
+                }
+            }
+            return nullptr;
+        }
+#endif
         for (const auto& lib : mLibs) {
             void* funcPtr = reinterpret_cast<void*>(lib->findSymbol(name));
             if (funcPtr) {
@@ -266,6 +291,7 @@ class SharedLibraries {
    private:
     size_t mSizeLimit;
     std::vector<SharedLibrary*> mLibs;
+    void* mExternalHandle = nullptr;
 };
 
 static constexpr size_t getVulkanLibraryNumLimits() {
@@ -277,6 +303,16 @@ class VulkanDispatchImpl {
     VulkanDispatchImpl() : mVulkanLibs(getVulkanLibraryNumLimits()) {}
 
     void initialize(bool forTesting);
+
+    void setExternalHandle(void* handle) {
+        AutoLock lock(mLock);
+        if (mInitialized) {
+            GFXSTREAM_WARNING(
+                "setVulkanLibraryHandle called after VulkanDispatchImpl initialization; ignoring.");
+            return;
+        }
+        mExternalHandle = handle;
+    }
 
     static std::vector<std::string> getPossibleLoaderPathBasenames() {
 #if defined(__APPLE__)
@@ -351,6 +387,12 @@ class VulkanDispatchImpl {
     }
 
     void* dlopen() {
+#ifndef _WIN32
+        if (mExternalHandle) {
+            mVulkanLibs.setExternalHandle(mExternalHandle);
+            return static_cast<void*>(&mVulkanLibs);
+        }
+#endif
         if (mVulkanLibs.size() == 0) {
             const std::vector<std::string> possiblePaths = getPossibleLoaderPaths();
             if (!mVulkanLibs.addFirstAvailableLibrary(possiblePaths)) {
@@ -372,6 +414,7 @@ class VulkanDispatchImpl {
     Lock mLock;
     bool mForTesting = false;
     bool mInitialized = false;
+    void* mExternalHandle = nullptr;
     VulkanDispatch mDispatch;
     SharedLibraries mVulkanLibs;
 };
@@ -505,6 +548,10 @@ void VulkanDispatchImpl::initialize(bool forTesting) {
                                             &mDispatch);
 
     mInitialized = true;
+}
+
+void setVulkanLibraryHandle(void* handle) {
+    sVulkanDispatchImpl()->setExternalHandle(handle);
 }
 
 VulkanDispatch* vkDispatch(bool forTesting) {
