@@ -7194,7 +7194,9 @@ class VkDecoderGlobalState::Impl {
         }
         vk->vkGetImageSubresourceLayout(device, targetImage, &subresource, pLayout);
 #ifdef __ANDROID__
-        if (pLayout && pLayout->rowPitch == 0) {
+        // A driver that defers the layout leaves it unresolved until bind (reporting rowPitch=0, or
+        // size=0 with a clamped pitch=1 in Turnip's fdl_pitch); answer with the AHB's stride.
+        if (pLayout && (pLayout->rowPitch == 0 || pLayout->size == 0)) {
             std::lock_guard<std::mutex> lock(mMutex);
             auto* dlInfo = gfxstream::base::find(mImageInfo, image);
             if (dlInfo && dlInfo->deferredLayout.rowPitch > 0) {
@@ -7248,7 +7250,8 @@ class VkDecoderGlobalState::Impl {
         }
         getImageSubresourceLayout2(vk, device, targetImage, &subresource, pLayout);
 #ifdef __ANDROID__
-        if (pLayout && pLayout->subresourceLayout.rowPitch == 0) {
+        if (pLayout &&
+            (pLayout->subresourceLayout.rowPitch == 0 || pLayout->subresourceLayout.size == 0)) {
             std::lock_guard<std::mutex> lock(mMutex);
             auto* dlInfo = gfxstream::base::find(mImageInfo, image);
             if (dlInfo && dlInfo->deferredLayout.rowPitch > 0) {
