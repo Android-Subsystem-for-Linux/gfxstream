@@ -314,6 +314,12 @@ GL2Encoder *HostConnection::gl2Encoder()
             getDrawCallFlushIntervalFromProperty());
         m_gl2Enc->setHasAsyncUnmapBuffer(m_rcEnc->hasAsyncUnmapBuffer());
         m_gl2Enc->setHasSyncBufferData(m_rcEnc->hasSyncBufferData());
+        if (m_connectionType == HOST_CONNECTION_VIRTIO_GPU_PIPE && m_stream) {
+            m_gl2Enc->setSharedStagingProvider(GL2Encoder::SharedStagingProvider{
+                .acquire = &VirtioGpuPipeStream::acquireSharedStagingCallback,
+                .opaque = static_cast<VirtioGpuPipeStream*>(m_stream),
+            });
+        }
     }
     return m_gl2Enc.get();
 }

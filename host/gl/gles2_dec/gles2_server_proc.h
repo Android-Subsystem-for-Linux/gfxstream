@@ -580,6 +580,8 @@ typedef void (gles2_APIENTRY *glColorMaskiEXT_server_proc_t) (void *ctx, GLuint,
 typedef void (gles2_APIENTRY *glColorMaskiEXT_dec_server_proc_t) (GLuint, GLboolean, GLboolean, GLboolean, GLboolean);
 typedef GLboolean (gles2_APIENTRY *glIsEnablediEXT_server_proc_t) (void *ctx, GLenum, GLuint);
 typedef GLboolean (gles2_APIENTRY *glIsEnablediEXT_dec_server_proc_t) (GLenum, GLuint);
+typedef void (gles2_APIENTRY *glTexImage2DSharedAEMU_server_proc_t) (void *ctx, GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, uint32_t, uint32_t, uint32_t, GLint, GLint, GLint, GLint, uint64_t);
+typedef void (gles2_APIENTRY *glTexSubImage2DSharedAEMU_server_proc_t) (void *ctx, GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, uint32_t, uint32_t, uint32_t, GLint, GLint, GLint, GLint, uint64_t);
 
 
 #endif

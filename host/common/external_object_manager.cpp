@@ -111,5 +111,52 @@ std::optional<SyncDescriptorInfo> ExternalObjectManager::removeSyncDescriptorInf
     return std::nullopt;
 }
 
+void ExternalObjectManager::registerStagingIov(uint32_t resId, void* base, size_t size) {
+    if (!base || size == 0) {
+        return;
+    }
+    std::unique_lock<std::shared_mutex> lock(mStagingMutex);
+    mStagingIovs[resId] = StagingIov{.base = base, .size = size};
+}
+
+void ExternalObjectManager::unregisterStagingIov(uint32_t resId) {
+    std::unique_lock<std::shared_mutex> lock(mStagingMutex);
+    mStagingIovs.erase(resId);
+}
+
+bool ExternalObjectManager::withStagingIov(uint32_t resId,
+                                           const std::function<void(void* base, size_t size)>& fn) {
+    std::shared_lock<std::shared_mutex> lock(mStagingMutex);
+    auto it = mStagingIovs.find(resId);
+    if (it == mStagingIovs.end() || !it->second.base || it->second.size == 0) {
+        return false;
+    }
+    fn(it->second.base, it->second.size);
+    return true;
+}
+
+void ExternalObjectManager::setExternalAhbResolver(ExternalAhbResolver resolver, void* opaque) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mExternalAhbResolver = resolver;
+    mExternalAhbResolverOpaque = opaque;
+}
+
+bool ExternalObjectManager::resolveExternalAhb(uint32_t handle, ExternalAhbInfo* out) {
+    if (!out) {
+        return false;
+    }
+    ExternalAhbResolver resolver = nullptr;
+    void* opaque = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        resolver = mExternalAhbResolver;
+        opaque = mExternalAhbResolverOpaque;
+    }
+    if (!resolver) {
+        return false;
+    }
+    return resolver(opaque, handle, out);
+}
+
 }  // namespace host
 }  // namespace gfxstream

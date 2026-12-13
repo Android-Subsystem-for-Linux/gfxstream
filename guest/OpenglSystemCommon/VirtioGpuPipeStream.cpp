@@ -24,7 +24,9 @@
 #include "VirtGpu.h"
 #include "gfxstream/common/logging.h"
 
-static const size_t kTransferBufferSize = (1048576);
+static const size_t kTransferBufferSize = (4 * 1024 * 1024);
+static const size_t kSharedStagingHeaderSize = 4096;
+static const size_t kSharedStagingDataSize = (32 * 1024 * 1024);
 
 VirtioGpuPipeStream::VirtioGpuPipeStream(size_t bufSize, int32_t descriptor)
     : IOStream(bufSize),
@@ -48,6 +50,45 @@ int VirtioGpuPipeStream::getRendernodeFd() {
         return -1;
     }
     return m_device->getDeviceHandle();
+}
+
+bool VirtioGpuPipeStream::acquireSharedStaging(uint32_t* outResId, uint8_t** outBase,
+                                               size_t* outDataSize) {
+    if (!m_device || !outResId || !outBase || !outDataSize) {
+        return false;
+    }
+    if (!m_stagingBase) {
+        const size_t totalSize = kSharedStagingHeaderSize + kSharedStagingDataSize;
+        m_stagingResource = m_device->createResource(
+            /*width=*/totalSize, /*height=*/1, /*stride=*/totalSize, /*size=*/totalSize,
+            VIRGL_FORMAT_R8_UNORM, PIPE_BUFFER, VIRGL_BIND_CUSTOM);
+        if (!m_stagingResource) {
+            return false;
+        }
+        m_stagingMapping = m_stagingResource->createMapping();
+        if (!m_stagingMapping || !m_stagingMapping->asRawPtr()) {
+            m_stagingMapping.reset();
+            m_stagingResource.reset();
+            return false;
+        }
+        m_stagingBase = m_stagingMapping->asRawPtr();
+        std::memset(m_stagingBase, 0, 64);
+        m_stagingResId = m_stagingResource->getResourceHandle();
+        m_stagingDataSize = kSharedStagingDataSize;
+    }
+    *outResId = m_stagingResId;
+    *outBase = m_stagingBase;
+    *outDataSize = m_stagingDataSize;
+    return m_stagingResId != 0;
+}
+
+bool VirtioGpuPipeStream::acquireSharedStagingCallback(void* opaque, uint32_t* outResId,
+                                                       uint8_t** outBase, size_t* outDataSize) {
+    if (!opaque) {
+        return false;
+    }
+    return static_cast<VirtioGpuPipeStream*>(opaque)->acquireSharedStaging(outResId, outBase,
+                                                                           outDataSize);
 }
 
 int VirtioGpuPipeStream::connect(const char* serviceName)

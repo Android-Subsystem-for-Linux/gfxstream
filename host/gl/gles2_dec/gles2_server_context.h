@@ -578,6 +578,8 @@ struct gles2_server_context_t {
 	glColorMaskiEXT_server_proc_t glColorMaskiEXT_dec;
 	glIsEnablediEXT_dec_server_proc_t glIsEnablediEXT;
 	glIsEnablediEXT_server_proc_t glIsEnablediEXT_dec;
+	glTexImage2DSharedAEMU_server_proc_t glTexImage2DSharedAEMU;
+	glTexSubImage2DSharedAEMU_server_proc_t glTexSubImage2DSharedAEMU;
 	virtual ~gles2_server_context_t() {}
 	int initDispatchByName( void *(*getProc)(const char *name, void *userData), void *userData);
 };

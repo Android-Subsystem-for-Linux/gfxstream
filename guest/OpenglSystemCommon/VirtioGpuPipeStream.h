@@ -45,6 +45,9 @@ class VirtioGpuPipeStream : public gfxstream::guest::IOStream {
     bool valid();
     int getRendernodeFd();
     int recv(void *buf, size_t len);
+    bool acquireSharedStaging(uint32_t* outResId, uint8_t** outBase, size_t* outDataSize);
+    static bool acquireSharedStagingCallback(void* opaque, uint32_t* outResId, uint8_t** outBase,
+                                             size_t* outDataSize);
 
     virtual int writeFully(const void *buf, size_t len);
 
@@ -61,6 +64,12 @@ private:
     VirtGpuResourcePtr m_resource;
     VirtGpuResourceMappingPtr m_resourceMapping;
     unsigned char* m_virtio_mapped; // user mapping of bo
+
+    VirtGpuResourcePtr m_stagingResource;
+    VirtGpuResourceMappingPtr m_stagingMapping;
+    uint8_t* m_stagingBase = nullptr;
+    uint32_t m_stagingResId = 0;
+    size_t m_stagingDataSize = 0;
 
     // intermediate buffer
     size_t m_bufsize;

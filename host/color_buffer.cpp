@@ -306,14 +306,6 @@ std::unique_ptr<ColorBuffer::Impl> ColorBuffer::Impl::import(
     gl::EmulationGl* emulationGl, vk::VkEmulation* emulationVk, HandleType handle,
     const struct stream_renderer_handle* importHandle,
     const struct stream_renderer_import_data* importData) {
-    if (emulationGl) {
-        GFXSTREAM_ERROR("Failed to import ColorBuffer:%u: EmulationGl not supported.", handle);
-        return nullptr;
-    }
-    if (!emulationVk) {
-        GFXSTREAM_ERROR("Failed to import ColorBuffer:%u: VkEmulation not available.", handle);
-        return nullptr;
-    }
     if (!importHandle || !importData) {
         GFXSTREAM_ERROR("Failed to import ColorBuffer:%u: missing import data.", handle);
         return nullptr;
@@ -326,15 +318,77 @@ std::unique_ptr<ColorBuffer::Impl> ColorBuffer::Impl::import(
         return nullptr;
     }
     const GfxstreamFormat format = *formatOpt;
+    const uint32_t width = importData->info_3d.width ? importData->info_3d.width : 1;
+    const uint32_t height = importData->info_3d.height ? importData->info_3d.height : 1;
+
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+    if (emulationGl && importHandle->handle_type == STREAM_HANDLE_TYPE_PLATFORM_AHB &&
+        !(importData->flags & STREAM_RENDERER_IMPORT_FLAG_VULKAN_INFO)) {
+        auto* srcAhb = reinterpret_cast<AHardwareBuffer*>(
+            static_cast<uintptr_t>(importHandle->os_handle));
+        if (!srcAhb) {
+            GFXSTREAM_ERROR("Failed to import AHB ColorBuffer:%u: null AHardwareBuffer.", handle);
+            return nullptr;
+        }
+        auto colorBufferGl = emulationGl->createColorBuffer(width, height, format, handle);
+        if (!colorBufferGl) {
+            GFXSTREAM_ERROR("Failed to create ColorBufferGl for AHB import:%u.", handle);
+            return nullptr;
+        }
+        AHardwareBuffer* boundAhb = nullptr;
+        if (gfxstream::host::IsYuvFormat(format)) {
+            AHardwareBuffer_Desc dstDesc = {
+                .width = width,
+                .height = height,
+                .layers = 1,
+                .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+                .usage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
+                         AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE,
+            };
+            if (AHardwareBuffer_allocate(&dstDesc, &boundAhb) != 0 || !boundAhb) {
+                GFXSTREAM_ERROR("Failed to allocate RGBA8 AHB for YUV video import:%u.", handle);
+                return nullptr;
+            }
+            const int acquireFenceFd =
+                importData->info_3d.offsets[3] != 0
+                    ? static_cast<int>(importData->info_3d.offsets[3]) - 1
+                    : -1;
+            if (!ColorBufferGl::blitExternalAhbToAhb(srcAhb, acquireFenceFd, boundAhb, width,
+                                                     height) ||
+                !colorBufferGl->importAndroidHardwareBuffer(boundAhb)) {
+                AHardwareBuffer_release(boundAhb);
+                GFXSTREAM_ERROR("Failed to blit/import YUV AHB ColorBuffer:%u.", handle);
+                return nullptr;
+            }
+        } else {
+            if (!colorBufferGl->importAndroidHardwareBuffer(srcAhb)) {
+                GFXSTREAM_ERROR("Failed to import RGB AHB ColorBuffer:%u.", handle);
+                return nullptr;
+            }
+            AHardwareBuffer_acquire(srcAhb);
+            boundAhb = srcAhb;
+        }
+        std::unique_ptr<Impl> colorBuffer(new Impl(handle, width, height, format));
+        colorBuffer->mColorBufferGl = std::move(colorBufferGl);
+        colorBuffer->mOwnedAhb = boundAhb;
+        return colorBuffer;
+    }
+#endif
+
+    if (emulationGl) {
+        GFXSTREAM_ERROR("Failed to import ColorBuffer:%u: EmulationGl not supported.", handle);
+        return nullptr;
+    }
+    if (!emulationVk) {
+        GFXSTREAM_ERROR("Failed to import ColorBuffer:%u: VkEmulation not available.", handle);
+        return nullptr;
+    }
 
     auto colorBufferVk = vk::ColorBufferVk::import(*emulationVk, handle, importHandle, importData);
     if (!colorBufferVk) {
         GFXSTREAM_ERROR("Failed to import ColorBufferVk:%u.", handle);
         return nullptr;
     }
-
-    const uint32_t width = importData->info_3d.width ? importData->info_3d.width : 1;
-    const uint32_t height = importData->info_3d.height ? importData->info_3d.height : 1;
 
     std::unique_ptr<Impl> colorBuffer(new Impl(handle, width, height, format));
     colorBuffer->mColorBufferVk = std::move(colorBufferVk);

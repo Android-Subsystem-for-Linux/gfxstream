@@ -210,6 +210,8 @@ class ColorBufferGl {
                       bool dedicated, bool linearTiling);
 #ifdef __ANDROID__
     bool importAndroidHardwareBuffer(void* ahb);
+    static bool blitExternalAhbToAhb(void* srcAhb, int acquireFenceFd, void* dstAhb, uint32_t width,
+                                     uint32_t height);
 #endif
     // Change to EGL native pixmap
     bool importEglNativePixmap(void* pixmap, bool preserveContent);

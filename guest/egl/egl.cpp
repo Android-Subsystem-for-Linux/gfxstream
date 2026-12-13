@@ -2472,7 +2472,7 @@ EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
 
     EGLSync_t* sync = static_cast<EGLSync_t*>(eglsync);
 
-    if (sync && sync->android_native_fence_fd > 0) {
+    if (sync && sync->android_native_fence_fd >= 0) {
         close(sync->android_native_fence_fd);
         sync->android_native_fence_fd = -1;
     }
@@ -2580,7 +2580,7 @@ int eglDupNativeFenceFDANDROID(EGLDisplay dpy, EGLSyncKHR eglsync) {
     DPRINT("call");
 
     EGLSync_t* sync = (EGLSync_t*)eglsync;
-    if (sync && sync->android_native_fence_fd > 0) {
+    if (sync && sync->android_native_fence_fd >= 0) {
         int res = dup(sync->android_native_fence_fd);
         return res;
     } else {

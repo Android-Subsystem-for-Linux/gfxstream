@@ -21,8 +21,16 @@
 #ifdef __ANDROID__
 #include <android/hardware_buffer.h>
 #include <dlfcn.h>
+#include <mutex>
+#include <unistd.h>
 #ifndef EGL_NATIVE_BUFFER_ANDROID
 #define EGL_NATIVE_BUFFER_ANDROID 0x3140
+#endif
+#ifndef EGL_SYNC_NATIVE_FENCE_ANDROID
+#define EGL_SYNC_NATIVE_FENCE_ANDROID 0x3144
+#endif
+#ifndef EGL_SYNC_NATIVE_FENCE_FD_ANDROID
+#define EGL_SYNC_NATIVE_FENCE_FD_ANDROID 0x3145
 #endif
 #endif
 
@@ -1488,6 +1496,333 @@ bool ColorBufferGl::importAndroidHardwareBuffer(void* ahb) {
     m_importedMemory = true;
     s_gles2.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, reinterpret_cast<GLeglImageOES>(m_eglImage));
     return true;
+}
+
+bool ColorBufferGl::blitExternalAhbToAhb(void* srcAhb, int acquireFenceFd, void* dstAhb,
+                                         uint32_t width, uint32_t height) {
+    if (!srcAhb || !dstAhb || width == 0 || height == 0) {
+        return false;
+    }
+
+    struct NativeGlBlitter {
+        std::mutex mu;
+        bool initialized = false;
+        bool ok = false;
+        EGLDisplay disp = EGL_NO_DISPLAY;
+        EGLContext ctx = EGL_NO_CONTEXT;
+        EGLSurface pbuf = EGL_NO_SURFACE;
+        GLuint program = 0;
+        GLint aPos = -1;
+        GLint aTex = -1;
+        GLint uTex = -1;
+
+        EGLDisplay (*eglGetDisplay)(EGLNativeDisplayType) = nullptr;
+        EGLBoolean (*eglInitialize)(EGLDisplay, EGLint*, EGLint*) = nullptr;
+        EGLBoolean (*eglChooseConfig)(EGLDisplay, const EGLint*, EGLConfig*, EGLint, EGLint*) = nullptr;
+        EGLContext (*eglCreateContext)(EGLDisplay, EGLConfig, EGLContext, const EGLint*) = nullptr;
+        EGLSurface (*eglCreatePbufferSurface)(EGLDisplay, EGLConfig, const EGLint*) = nullptr;
+        EGLBoolean (*eglMakeCurrent)(EGLDisplay, EGLSurface, EGLSurface, EGLContext) = nullptr;
+        EGLDisplay (*eglGetCurrentDisplay)() = nullptr;
+        EGLSurface (*eglGetCurrentSurface)(EGLint) = nullptr;
+        EGLContext (*eglGetCurrentContext)() = nullptr;
+        void* (*eglGetProcAddress)(const char*) = nullptr;
+        EGLClientBuffer (*eglGetNativeClientBufferANDROID)(const AHardwareBuffer*) = nullptr;
+        EGLImageKHR (*eglCreateImageKHR)(EGLDisplay, EGLContext, EGLenum, EGLClientBuffer, const EGLint*) = nullptr;
+        EGLBoolean (*eglDestroyImageKHR)(EGLDisplay, EGLImageKHR) = nullptr;
+        EGLSyncKHR (*eglCreateSyncKHR)(EGLDisplay, EGLenum, const EGLint*) = nullptr;
+        EGLint (*eglWaitSyncKHR)(EGLDisplay, EGLSyncKHR, EGLint) = nullptr;
+        EGLBoolean (*eglDestroySyncKHR)(EGLDisplay, EGLSyncKHR) = nullptr;
+
+        void (*glGenTextures)(GLsizei, GLuint*) = nullptr;
+        void (*glDeleteTextures)(GLsizei, const GLuint*) = nullptr;
+        void (*glBindTexture)(GLenum, GLuint) = nullptr;
+        void (*glTexParameteri)(GLenum, GLenum, GLint) = nullptr;
+        void (*glEGLImageTargetTexture2DOES)(GLenum, GLeglImageOES) = nullptr;
+        void (*glGenFramebuffers)(GLsizei, GLuint*) = nullptr;
+        void (*glDeleteFramebuffers)(GLsizei, const GLuint*) = nullptr;
+        void (*glBindFramebuffer)(GLenum, GLuint) = nullptr;
+        void (*glFramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint) = nullptr;
+        GLenum (*glCheckFramebufferStatus)(GLenum) = nullptr;
+        GLuint (*glCreateShader)(GLenum) = nullptr;
+        void (*glShaderSource)(GLuint, GLsizei, const GLchar* const*, const GLint*) = nullptr;
+        void (*glCompileShader)(GLuint) = nullptr;
+        void (*glGetShaderiv)(GLuint, GLenum, GLint*) = nullptr;
+        void (*glDeleteShader)(GLuint) = nullptr;
+        GLuint (*glCreateProgram)() = nullptr;
+        void (*glAttachShader)(GLuint, GLuint) = nullptr;
+        void (*glLinkProgram)(GLuint) = nullptr;
+        void (*glGetProgramiv)(GLuint, GLenum, GLint*) = nullptr;
+        void (*glDeleteProgram)(GLuint) = nullptr;
+        void (*glUseProgram)(GLuint) = nullptr;
+        GLint (*glGetAttribLocation)(GLuint, const GLchar*) = nullptr;
+        GLint (*glGetUniformLocation)(GLuint, const GLchar*) = nullptr;
+        void (*glUniform1i)(GLint, GLint) = nullptr;
+        void (*glActiveTexture)(GLenum) = nullptr;
+        void (*glViewport)(GLint, GLint, GLsizei, GLsizei) = nullptr;
+        void (*glDisable)(GLenum) = nullptr;
+        void (*glVertexAttribPointer)(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*) = nullptr;
+        void (*glEnableVertexAttribArray)(GLuint) = nullptr;
+        void (*glDisableVertexAttribArray)(GLuint) = nullptr;
+        void (*glDrawArrays)(GLenum, GLint, GLsizei) = nullptr;
+        void (*glFinish)() = nullptr;
+
+        bool ensureInitLocked() {
+            if (initialized) {
+                return ok;
+            }
+            initialized = true;
+            void* libEgl = dlopen("libEGL.so", RTLD_LAZY | RTLD_LOCAL);
+            void* libGles = dlopen("libGLESv2.so", RTLD_LAZY | RTLD_LOCAL);
+            if (!libEgl || !libGles) {
+                return false;
+            }
+#define LOAD_SYM(lib, name) name = reinterpret_cast<decltype(name)>(dlsym(lib, #name))
+            LOAD_SYM(libEgl, eglGetDisplay);
+            LOAD_SYM(libEgl, eglInitialize);
+            LOAD_SYM(libEgl, eglChooseConfig);
+            LOAD_SYM(libEgl, eglCreateContext);
+            LOAD_SYM(libEgl, eglCreatePbufferSurface);
+            LOAD_SYM(libEgl, eglMakeCurrent);
+            LOAD_SYM(libEgl, eglGetCurrentDisplay);
+            LOAD_SYM(libEgl, eglGetCurrentSurface);
+            LOAD_SYM(libEgl, eglGetCurrentContext);
+            LOAD_SYM(libEgl, eglGetProcAddress);
+            LOAD_SYM(libGles, glGenTextures);
+            LOAD_SYM(libGles, glDeleteTextures);
+            LOAD_SYM(libGles, glBindTexture);
+            LOAD_SYM(libGles, glTexParameteri);
+            LOAD_SYM(libGles, glGenFramebuffers);
+            LOAD_SYM(libGles, glDeleteFramebuffers);
+            LOAD_SYM(libGles, glBindFramebuffer);
+            LOAD_SYM(libGles, glFramebufferTexture2D);
+            LOAD_SYM(libGles, glCheckFramebufferStatus);
+            LOAD_SYM(libGles, glCreateShader);
+            LOAD_SYM(libGles, glShaderSource);
+            LOAD_SYM(libGles, glCompileShader);
+            LOAD_SYM(libGles, glGetShaderiv);
+            LOAD_SYM(libGles, glDeleteShader);
+            LOAD_SYM(libGles, glCreateProgram);
+            LOAD_SYM(libGles, glAttachShader);
+            LOAD_SYM(libGles, glLinkProgram);
+            LOAD_SYM(libGles, glGetProgramiv);
+            LOAD_SYM(libGles, glDeleteProgram);
+            LOAD_SYM(libGles, glUseProgram);
+            LOAD_SYM(libGles, glGetAttribLocation);
+            LOAD_SYM(libGles, glGetUniformLocation);
+            LOAD_SYM(libGles, glUniform1i);
+            LOAD_SYM(libGles, glActiveTexture);
+            LOAD_SYM(libGles, glViewport);
+            LOAD_SYM(libGles, glDisable);
+            LOAD_SYM(libGles, glVertexAttribPointer);
+            LOAD_SYM(libGles, glEnableVertexAttribArray);
+            LOAD_SYM(libGles, glDisableVertexAttribArray);
+            LOAD_SYM(libGles, glDrawArrays);
+            LOAD_SYM(libGles, glFinish);
+#undef LOAD_SYM
+            if (!eglGetDisplay || !eglInitialize || !eglChooseConfig || !eglCreateContext ||
+                !eglCreatePbufferSurface || !eglMakeCurrent || !eglGetProcAddress ||
+                !glGenTextures || !glDrawArrays || !glFinish) {
+                return false;
+            }
+            eglGetNativeClientBufferANDROID =
+                reinterpret_cast<decltype(eglGetNativeClientBufferANDROID)>(
+                    eglGetProcAddress("eglGetNativeClientBufferANDROID"));
+            eglCreateImageKHR = reinterpret_cast<decltype(eglCreateImageKHR)>(
+                eglGetProcAddress("eglCreateImageKHR"));
+            eglDestroyImageKHR = reinterpret_cast<decltype(eglDestroyImageKHR)>(
+                eglGetProcAddress("eglDestroyImageKHR"));
+            eglCreateSyncKHR = reinterpret_cast<decltype(eglCreateSyncKHR)>(
+                eglGetProcAddress("eglCreateSyncKHR"));
+            eglWaitSyncKHR = reinterpret_cast<decltype(eglWaitSyncKHR)>(
+                eglGetProcAddress("eglWaitSyncKHR"));
+            eglDestroySyncKHR = reinterpret_cast<decltype(eglDestroySyncKHR)>(
+                eglGetProcAddress("eglDestroySyncKHR"));
+            glEGLImageTargetTexture2DOES =
+                reinterpret_cast<decltype(glEGLImageTargetTexture2DOES)>(
+                    eglGetProcAddress("glEGLImageTargetTexture2DOES"));
+            if (!eglGetNativeClientBufferANDROID || !eglCreateImageKHR || !eglDestroyImageKHR ||
+                !glEGLImageTargetTexture2DOES) {
+                return false;
+            }
+
+            disp = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+            if (disp == EGL_NO_DISPLAY || !eglInitialize(disp, nullptr, nullptr)) {
+                return false;
+            }
+            const EGLint cfgAttrs[] = {EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
+                                       EGL_ALPHA_SIZE, 8, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+                                       EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE};
+            EGLConfig cfg = nullptr;
+            EGLint numCfg = 0;
+            if (!eglChooseConfig(disp, cfgAttrs, &cfg, 1, &numCfg) || numCfg < 1) {
+                return false;
+            }
+            const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+            ctx = eglCreateContext(disp, cfg, EGL_NO_CONTEXT, ctxAttrs);
+            const EGLint pbufAttrs[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+            pbuf = eglCreatePbufferSurface(disp, cfg, pbufAttrs);
+            if (ctx == EGL_NO_CONTEXT || pbuf == EGL_NO_SURFACE) {
+                return false;
+            }
+
+            EGLDisplay prevDisp = eglGetCurrentDisplay();
+            EGLSurface prevDraw = eglGetCurrentSurface(EGL_DRAW);
+            EGLSurface prevRead = eglGetCurrentSurface(EGL_READ);
+            EGLContext prevCtx = eglGetCurrentContext();
+            if (!eglMakeCurrent(disp, pbuf, pbuf, ctx)) {
+                return false;
+            }
+            const char* vsSrc =
+                "attribute vec2 aPos; attribute vec2 aTex; varying vec2 vTex;"
+                "void main(){ gl_Position = vec4(aPos, 0.0, 1.0); vTex = aTex; }";
+            const char* fsSrc =
+                "#extension GL_OES_EGL_image_external : require\n"
+                "precision mediump float; varying vec2 vTex; uniform samplerExternalOES uTex;"
+                "void main(){ gl_FragColor = vec4(texture2D(uTex, vTex).rgb, 1.0); }";
+            GLuint vs = glCreateShader(GL_VERTEX_SHADER);
+            glShaderSource(vs, 1, &vsSrc, nullptr);
+            glCompileShader(vs);
+            GLint vsOk = 0;
+            glGetShaderiv(vs, GL_COMPILE_STATUS, &vsOk);
+            GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
+            glShaderSource(fs, 1, &fsSrc, nullptr);
+            glCompileShader(fs);
+            GLint fsOk = 0;
+            glGetShaderiv(fs, GL_COMPILE_STATUS, &fsOk);
+            if (vsOk && fsOk) {
+                program = glCreateProgram();
+                glAttachShader(program, vs);
+                glAttachShader(program, fs);
+                glLinkProgram(program);
+                GLint linkOk = 0;
+                glGetProgramiv(program, GL_LINK_STATUS, &linkOk);
+                if (linkOk) {
+                    aPos = glGetAttribLocation(program, "aPos");
+                    aTex = glGetAttribLocation(program, "aTex");
+                    uTex = glGetUniformLocation(program, "uTex");
+                    ok = (aPos >= 0 && aTex >= 0);
+                } else {
+                    glDeleteProgram(program);
+                    program = 0;
+                }
+            }
+            glDeleteShader(vs);
+            glDeleteShader(fs);
+            eglMakeCurrent(prevDisp != EGL_NO_DISPLAY ? prevDisp : disp, prevDraw, prevRead, prevCtx);
+            return ok;
+        }
+    };
+
+    static NativeGlBlitter sBlitter;
+    std::lock_guard<std::mutex> lock(sBlitter.mu);
+    if (!sBlitter.ensureInitLocked()) {
+        return false;
+    }
+
+    EGLDisplay prevDisp = sBlitter.eglGetCurrentDisplay();
+    EGLSurface prevDraw = sBlitter.eglGetCurrentSurface(EGL_DRAW);
+    EGLSurface prevRead = sBlitter.eglGetCurrentSurface(EGL_READ);
+    EGLContext prevCtx = sBlitter.eglGetCurrentContext();
+    if (!sBlitter.eglMakeCurrent(sBlitter.disp, sBlitter.pbuf, sBlitter.pbuf, sBlitter.ctx)) {
+        return false;
+    }
+
+    bool success = false;
+    EGLClientBuffer srcBuf =
+        sBlitter.eglGetNativeClientBufferANDROID(reinterpret_cast<const AHardwareBuffer*>(srcAhb));
+    EGLClientBuffer dstBuf =
+        sBlitter.eglGetNativeClientBufferANDROID(reinterpret_cast<const AHardwareBuffer*>(dstAhb));
+    const EGLint imgAttrs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+    EGLImageKHR srcImg = srcBuf ? sBlitter.eglCreateImageKHR(sBlitter.disp, EGL_NO_CONTEXT,
+                                                             EGL_NATIVE_BUFFER_ANDROID, srcBuf,
+                                                             imgAttrs)
+                                : EGL_NO_IMAGE_KHR;
+    EGLImageKHR dstImg = dstBuf ? sBlitter.eglCreateImageKHR(sBlitter.disp, EGL_NO_CONTEXT,
+                                                             EGL_NATIVE_BUFFER_ANDROID, dstBuf,
+                                                             imgAttrs)
+                                : EGL_NO_IMAGE_KHR;
+
+    if (srcImg != EGL_NO_IMAGE_KHR && dstImg != EGL_NO_IMAGE_KHR) {
+        if (acquireFenceFd >= 0 && sBlitter.eglCreateSyncKHR && sBlitter.eglWaitSyncKHR &&
+            sBlitter.eglDestroySyncKHR) {
+            const int dupFd = dup(acquireFenceFd);
+            if (dupFd >= 0) {
+                const EGLint syncAttrs[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, dupFd, EGL_NONE};
+                EGLSyncKHR sync = sBlitter.eglCreateSyncKHR(
+                    sBlitter.disp, EGL_SYNC_NATIVE_FENCE_ANDROID, syncAttrs);
+                if (sync != EGL_NO_SYNC_KHR) {
+                    sBlitter.eglWaitSyncKHR(sBlitter.disp, sync, 0);
+                    sBlitter.eglDestroySyncKHR(sBlitter.disp, sync);
+                } else {
+                    close(dupFd);
+                }
+            }
+        }
+
+        GLuint srcTex = 0, dstTex = 0, fbo = 0;
+        sBlitter.glGenTextures(1, &srcTex);
+        sBlitter.glActiveTexture(GL_TEXTURE0);
+        sBlitter.glBindTexture(GL_TEXTURE_EXTERNAL_OES, srcTex);
+        sBlitter.glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        sBlitter.glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        sBlitter.glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        sBlitter.glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        sBlitter.glEGLImageTargetTexture2DOES(GL_TEXTURE_EXTERNAL_OES, srcImg);
+
+        sBlitter.glGenTextures(1, &dstTex);
+        sBlitter.glBindTexture(GL_TEXTURE_2D, dstTex);
+        sBlitter.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        sBlitter.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        sBlitter.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, dstImg);
+
+        sBlitter.glGenFramebuffers(1, &fbo);
+        sBlitter.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        sBlitter.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dstTex,
+                                        0);
+        if (sBlitter.glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
+            static const float kQuad[16] = {
+                -1.0f, -1.0f, 0.0f, 0.0f,
+                 1.0f, -1.0f, 1.0f, 0.0f,
+                -1.0f,  1.0f, 0.0f, 1.0f,
+                 1.0f,  1.0f, 1.0f, 1.0f,
+            };
+            sBlitter.glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+            sBlitter.glDisable(GL_BLEND);
+            sBlitter.glDisable(GL_SCISSOR_TEST);
+            sBlitter.glDisable(GL_DEPTH_TEST);
+            sBlitter.glDisable(GL_CULL_FACE);
+            sBlitter.glUseProgram(sBlitter.program);
+            if (sBlitter.uTex >= 0) {
+                sBlitter.glUniform1i(sBlitter.uTex, 0);
+            }
+            sBlitter.glEnableVertexAttribArray(static_cast<GLuint>(sBlitter.aPos));
+            sBlitter.glEnableVertexAttribArray(static_cast<GLuint>(sBlitter.aTex));
+            sBlitter.glVertexAttribPointer(static_cast<GLuint>(sBlitter.aPos), 2, GL_FLOAT,
+                                           GL_FALSE, 4 * sizeof(float), &kQuad[0]);
+            sBlitter.glVertexAttribPointer(static_cast<GLuint>(sBlitter.aTex), 2, GL_FLOAT,
+                                           GL_FALSE, 4 * sizeof(float), &kQuad[2]);
+            sBlitter.glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            sBlitter.glDisableVertexAttribArray(static_cast<GLuint>(sBlitter.aPos));
+            sBlitter.glDisableVertexAttribArray(static_cast<GLuint>(sBlitter.aTex));
+            sBlitter.glFinish();
+            success = true;
+        }
+        sBlitter.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        sBlitter.glBindTexture(GL_TEXTURE_2D, 0);
+        sBlitter.glBindTexture(GL_TEXTURE_EXTERNAL_OES, 0);
+        sBlitter.glDeleteFramebuffers(1, &fbo);
+        sBlitter.glDeleteTextures(1, &dstTex);
+        sBlitter.glDeleteTextures(1, &srcTex);
+    }
+    if (dstImg != EGL_NO_IMAGE_KHR) {
+        sBlitter.eglDestroyImageKHR(sBlitter.disp, dstImg);
+    }
+    if (srcImg != EGL_NO_IMAGE_KHR) {
+        sBlitter.eglDestroyImageKHR(sBlitter.disp, srcImg);
+    }
+    sBlitter.eglMakeCurrent(prevDisp != EGL_NO_DISPLAY ? prevDisp : sBlitter.disp, prevDraw,
+                            prevRead, prevCtx);
+    return success;
 }
 #endif
 

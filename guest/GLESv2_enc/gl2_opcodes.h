@@ -456,7 +456,9 @@
 #define OP_glBlendFuncSeparateiEXT 					2484
 #define OP_glColorMaskiEXT 					2485
 #define OP_glIsEnablediEXT 					2486
-#define OP_last 					2487
+#define OP_glTexImage2DSharedAEMU 					2487
+#define OP_glTexSubImage2DSharedAEMU 					2488
+#define OP_last 					2489
 
 
 #endif

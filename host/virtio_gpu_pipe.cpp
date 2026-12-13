@@ -134,17 +134,18 @@ VirtioGpuRenderThreadPipe::~VirtioGpuRenderThreadPipe() {
 }
 
 int VirtioGpuRenderThreadPipe::TransferToHost(const char* data, size_t dataSize) {
-    while (true) {
-        RenderChannel::Buffer channelBuffer;
-        channelBuffer.resize_noinit(dataSize);
-        std::memcpy(channelBuffer.data(), data, dataSize);
+    RenderChannel::Buffer channelBuffer;
+    channelBuffer.resize_noinit(dataSize);
+    std::memcpy(channelBuffer.data(), data, dataSize);
 
+    while (true) {
         RenderChannel::IoResult result = mChannel->tryWrite(std::move(channelBuffer));
         if (result == RenderChannel::IoResult::Ok) {
             return 0;
         }
 
         if (result == RenderChannel::IoResult::TryAgain) {
+            mChannel->waitUntilWritable();
             continue;
         }
 

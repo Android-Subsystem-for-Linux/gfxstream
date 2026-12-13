@@ -164,6 +164,10 @@ std::optional<AhbDrmFormatInfo> GetAhbDrmFormatInfo(uint32_t ahbFormat) {
             return AhbDrmFormatInfo{DRM_FORMAT_ABGR2101010, 4};
         case AHARDWAREBUFFER_FORMAT_R8_UNORM:
             return AhbDrmFormatInfo{DRM_FORMAT_R8, 1};
+        case AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420:
+            return AhbDrmFormatInfo{DRM_FORMAT_NV12, 1};
+        case 0x36:  // AHARDWAREBUFFER_FORMAT_YCBCR_P010
+            return AhbDrmFormatInfo{DRM_FORMAT_P010, 2};
         default:
             return std::nullopt;
     }
@@ -458,6 +462,9 @@ std::optional<VirtioGpuResource> VirtioGpuResource::Create(
 }
 
 int VirtioGpuResource::Destroy() {
+    if (mResourceType == VirtioGpuResourceType::PIPE) {
+        ExternalObjectManager::get()->unregisterStagingIov(mId);
+    }
     if (mResourceType == VirtioGpuResourceType::BUFFER) {
         FrameBuffer::getFB()->closeBuffer(mId);
     } else if (mResourceType == VirtioGpuResourceType::COLOR_BUFFER) {
@@ -517,6 +524,9 @@ int VirtioGpuResource::ImportHandle(const struct stream_renderer_handle* handle,
 }
 
 void VirtioGpuResource::AttachIov(struct iovec* iov, uint32_t num_iovs) {
+    if (mResourceType == VirtioGpuResourceType::PIPE) {
+        ExternalObjectManager::get()->unregisterStagingIov(mId);
+    }
     mIovs.clear();
     mLinear.clear();
 
@@ -534,6 +544,14 @@ void VirtioGpuResource::AttachIov(struct iovec* iov, uint32_t num_iovs) {
             return;
         }
         mIovs.push_back(iov[i]);
+    }
+
+    if (mResourceType == VirtioGpuResourceType::PIPE && num_iovs == 1 && iov[0].iov_base &&
+        iov[0].iov_len > 0) {
+        // Single-iovec PIPE transfers operate directly on mIovs[0] without copying through
+        // mLinear, and PIPE resources may also back shared texture staging rings.
+        ExternalObjectManager::get()->registerStagingIov(mId, iov[0].iov_base, iov[0].iov_len);
+        return;
     }
 
     if (linearSize > 0) {
@@ -563,6 +581,9 @@ std::unordered_set<VirtioGpuContextId> VirtioGpuResource::GetAttachedContexts() 
 }
 
 void VirtioGpuResource::DetachIov() {
+    if (mResourceType == VirtioGpuResourceType::PIPE) {
+        ExternalObjectManager::get()->unregisterStagingIov(mId);
+    }
     mIovs.clear();
     mLinear.clear();
 }
@@ -684,6 +705,24 @@ int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,
         GFXSTREAM_ERROR("Failed to transfer: unexpected blob.");
         return -EINVAL;
     } else if (mResourceType == VirtioGpuResourceType::PIPE) {
+        if (!iovs && mIovs.size() == 1 && mHostPipe) {
+            const size_t x = static_cast<size_t>(box->x);
+            const size_t w = static_cast<size_t>(box->w);
+            if (x > mIovs[0].iov_len || w > mIovs[0].iov_len - x) {
+                GFXSTREAM_ERROR("mIovs[0] is too small for pipe read! size: %zu, x: %u, w: %u",
+                                mIovs[0].iov_len, box->x, box->w);
+                return -EINVAL;
+            }
+            return mHostPipe->TransferFromHost(static_cast<char*>(mIovs[0].iov_base) + x, w);
+        }
+        if (mLinear.empty()) {
+            const auto& targetIovs = iovs ? *iovs : mIovs;
+            size_t total = 0;
+            for (const auto& iov : targetIovs) {
+                total += iov.iov_len;
+            }
+            mLinear.resize(total, 0);
+        }
         ret = ReadFromPipeToLinear(offset, box);
     } else if (mResourceType == VirtioGpuResourceType::BUFFER) {
         ret = ReadFromBufferToLinear(offset, box);
@@ -775,6 +814,26 @@ int VirtioGpuResource::TransferWrite(uint64_t offset, stream_renderer_box* box,
     if (!box) {
         GFXSTREAM_ERROR("Failed to transfer: missing box.");
         return -EINVAL;
+    }
+
+    if (mResourceType == VirtioGpuResourceType::PIPE && !iovs && mIovs.size() == 1 && mHostPipe) {
+        const size_t x = static_cast<size_t>(box->x);
+        const size_t w = static_cast<size_t>(box->w);
+        if (x > mIovs[0].iov_len || w > mIovs[0].iov_len - x) {
+            GFXSTREAM_ERROR("mIovs[0] is too small for pipe write! size: %zu, x: %u, w: %u",
+                            mIovs[0].iov_len, box->x, box->w);
+            return -EINVAL;
+        }
+        return mHostPipe->TransferToHost(static_cast<const char*>(mIovs[0].iov_base) + x, w);
+    }
+
+    if (mResourceType == VirtioGpuResourceType::PIPE && mLinear.empty()) {
+        const auto& srcIovs = iovs ? *iovs : mIovs;
+        size_t total = 0;
+        for (const auto& iov : srcIovs) {
+            total += iov.iov_len;
+        }
+        mLinear.resize(total, 0);
     }
 
     // First, copy from the desired iov to this resource's linear buffer:

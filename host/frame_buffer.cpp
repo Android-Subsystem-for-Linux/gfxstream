@@ -19,7 +19,9 @@
 #include <stdio.h>
 #include <string.h>
 #ifdef __ANDROID__
+#include <android/hardware_buffer.h>
 #include <dlfcn.h>
+#include <unistd.h>
 #endif
 #if defined(__linux__)
 #include <sys/resource.h>
@@ -590,6 +592,7 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
     void onLastColorBufferRef(uint32_t handle);
 
     IColorBufferRef findColorBuffer(HandleType p_colorbuffer) override;
+    bool ensureExternalColorBuffer(HandleType p_colorbuffer);
     void openColorBufferByWindow(uint32_t colorBufferHandle) override;
     bool closeColorBufferByWindow(uint32_t colorBufferHandle) override;
     uint32_t genHandleLocked() override;
@@ -2334,6 +2337,8 @@ int FrameBuffer::Impl::openColorBuffer(HandleType p_colorbuffer) {
     // When guest feature flag RefCountPipe is on, no reference counting is
     // needed.
     if (m_refCountPipeEnabled) return 0;
+
+    ensureExternalColorBuffer(p_colorbuffer);
 
     RenderThreadInfo* tInfo = RenderThreadInfo::get();
 
@@ -4197,7 +4202,54 @@ void FrameBuffer::Impl::lockGlobalState() { lock(); }
 
 void FrameBuffer::Impl::unlockGlobalState() { unlock(); }
 
+bool FrameBuffer::Impl::ensureExternalColorBuffer(HandleType p_colorbuffer) {
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+    {
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        if (m_colorbuffers.find(p_colorbuffer) != m_colorbuffers.end()) {
+            return true;
+        }
+    }
+    ExternalAhbInfo info{};
+    if (!ExternalObjectManager::get()->resolveExternalAhb(p_colorbuffer, &info) || !info.ahb) {
+        return false;
+    }
+    struct stream_renderer_handle importHandle = {};
+    importHandle.os_handle = static_cast<int64_t>(reinterpret_cast<uintptr_t>(info.ahb));
+    importHandle.handle_type = STREAM_HANDLE_TYPE_PLATFORM_AHB;
+
+    struct stream_renderer_import_data importData = {};
+    importData.flags = STREAM_RENDERER_IMPORT_FLAG_3D_INFO;
+    importData.info_3d.width = info.width;
+    importData.info_3d.height = info.height;
+    importData.info_3d.drm_fourcc = info.drmFourcc;
+    if (info.acquireFenceFd >= 0) {
+        importData.info_3d.offsets[3] = static_cast<uint32_t>(info.acquireFenceFd) + 1;
+    }
+
+    const bool ok = importColorBuffer(p_colorbuffer, &importHandle, &importData);
+    AHardwareBuffer_release(static_cast<AHardwareBuffer*>(info.ahb));
+    if (info.acquireFenceFd >= 0) {
+        close(info.acquireFenceFd);
+    }
+    return ok;
+#else
+    (void)p_colorbuffer;
+    return false;
+#endif
+}
+
 IColorBufferRef FrameBuffer::Impl::findColorBuffer(HandleType p_colorbuffer) {
+    {
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        auto it = m_colorbuffers.find(p_colorbuffer);
+        if (it != m_colorbuffers.end()) {
+            return std::dynamic_pointer_cast<ColorBuffer>(it->second.cb);
+        }
+    }
+    if (!ensureExternalColorBuffer(p_colorbuffer)) {
+        return nullptr;
+    }
     AutoLock colorBufferMapLock(m_colorBufferMapLock);
     auto it = m_colorbuffers.find(p_colorbuffer);
     if (it == m_colorbuffers.end()) {

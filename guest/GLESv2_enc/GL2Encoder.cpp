@@ -15,6 +15,7 @@
 */
 
 #include "GL2Encoder.h"
+#include "gl2_opcodes.h"
 
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
@@ -23,7 +24,12 @@
 #include <GLES3/gl31.h>
 #include <assert.h>
 #include <ctype.h>
+#include <sched.h>
+#include <unistd.h>
 
+#include <atomic>
+#include <cstdint>
+#include <cstring>
 #include <map>
 #include <string>
 
@@ -2691,7 +2697,8 @@ void GL2Encoder::s_glTexImage2D(void* self, GLenum target, GLint level,
                 ctx, target, level, internalformat,
                 width, height, border,
                 format, type, (uintptr_t)pixels);
-    } else {
+    } else if (!ctx->tryUploadTex2DShared(/*isSubImage=*/false, target, level, internalformat,
+                                          border, width, height, format, type, pixels)) {
         ctx->m_glTexImage2D_enc(
                 ctx, target, level, internalformat,
                 width, height, border,
@@ -2762,7 +2769,8 @@ void GL2Encoder::s_glTexSubImage2D(void* self, GLenum target, GLint level,
                 ctx, target, level,
                 xoffset, yoffset, width, height,
                 format, type, (uintptr_t)pixels);
-    } else {
+    } else if (!ctx->tryUploadTex2DShared(/*isSubImage=*/true, target, level, xoffset, yoffset,
+                                          width, height, format, type, pixels)) {
         ctx->m_glTexSubImage2D_enc(ctx, target, level, xoffset, yoffset, width,
                 height, format, type, pixels);
     }
@@ -2770,6 +2778,144 @@ void GL2Encoder::s_glTexSubImage2D(void* self, GLenum target, GLint level,
     if (target == GL_TEXTURE_2D || target == GL_TEXTURE_EXTERNAL_OES) {
         ctx->restore2DTextureTarget(target);
     }
+}
+
+bool GL2Encoder::tryUploadTex2DShared(bool isSubImage, GLenum target, GLint level,
+                                      GLint internalOrX, GLint yOrBorder, GLsizei width,
+                                      GLsizei height, GLenum format, GLenum type,
+                                      const GLvoid* pixels) {
+    static constexpr size_t kSharedStagingHeaderBytes = 4096;
+    static constexpr size_t kSharedUploadThreshold = 16384;
+
+    if (!pixels || width <= 0 || height <= 0 || !m_stagingProvider.acquire || !m_state) {
+        return false;
+    }
+
+    int bpp = 0;
+    int startOffset = 0;
+    int pixelRowSize = 0;
+    int totalRowSize = 0;
+    int skipRows = 0;
+    m_state->getUnpackingOffsets2D(width, height, format, type, &bpp, &startOffset, &pixelRowSize,
+                                   &totalRowSize, &skipRows);
+    if (bpp <= 0 || totalRowSize <= 0 || startOffset < 0) {
+        return false;
+    }
+
+    const size_t rowBytes = static_cast<size_t>(width) * static_cast<size_t>(bpp);
+    if (static_cast<size_t>(totalRowSize) < rowBytes) {
+        return false;
+    }
+    const size_t packedSize = rowBytes * static_cast<size_t>(height);
+    if (packedSize < kSharedUploadThreshold) {
+        return false;
+    }
+
+    if (!m_stagingInitAttempted) {
+        m_stagingInitAttempted = true;
+        if (!m_stagingProvider.acquire(m_stagingProvider.opaque, &m_stagingResId, &m_stagingBase,
+                                       &m_stagingDataSize)) {
+            m_stagingResId = 0;
+            m_stagingBase = nullptr;
+            m_stagingDataSize = 0;
+        }
+    }
+    if (!m_stagingBase || m_stagingResId == 0 || packedSize > m_stagingDataSize) {
+        return false;
+    }
+
+    const size_t alignedSize = (packedSize + 15U) & ~static_cast<size_t>(15U);
+    if (alignedSize > m_stagingDataSize) {
+        return false;
+    }
+
+    uint32_t dataOffset = static_cast<uint32_t>(m_stagingWriteSeq % m_stagingDataSize);
+    uint64_t newWriteSeq = m_stagingWriteSeq + alignedSize;
+    if (static_cast<size_t>(dataOffset) + alignedSize > m_stagingDataSize) {
+        const size_t pad = m_stagingDataSize - dataOffset;
+        dataOffset = 0;
+        newWriteSeq = m_stagingWriteSeq + pad + alignedSize;
+    }
+
+    const uint64_t rawNeed =
+        (newWriteSeq > m_stagingDataSize) ? (newWriteSeq - m_stagingDataSize) : 0;
+    // Wrapping across the ring end skips unused tail bytes the host never reads, so the required
+    // consumed cursor can never exceed the last sequence actually queued (`m_stagingWriteSeq`).
+    const uint64_t needConsumed = std::min(rawNeed, m_stagingWriteSeq);
+
+    auto* consumedAtomic = reinterpret_cast<std::atomic<uint64_t>*>(m_stagingBase);
+    if (consumedAtomic->load(std::memory_order_acquire) < needConsumed) {
+        m_stream->flush();
+        unsigned spins = 0;
+        while (consumedAtomic->load(std::memory_order_acquire) < needConsumed) {
+            if (++spins < 64) {
+                sched_yield();
+            } else {
+                usleep(100);
+            }
+        }
+    }
+
+    // Single CPU copy fusing GL_UNPACK_ROW_LENGTH / SKIP_ROWS / SKIP_PIXELS / ALIGNMENT.
+    uint8_t* dst = m_stagingBase + kSharedStagingHeaderBytes + dataOffset;
+    const uint8_t* src = static_cast<const uint8_t*>(pixels) + startOffset;
+    if (static_cast<size_t>(totalRowSize) == rowBytes) {
+        std::memcpy(dst, src, packedSize);
+    } else {
+        for (GLsizei y = 0; y < height; ++y) {
+            std::memcpy(dst, src, rowBytes);
+            dst += rowBytes;
+            src += totalRowSize;
+        }
+    }
+    m_stagingWriteSeq = newWriteSeq;
+
+    const auto* ps = m_state->pixelStoreState();
+    const GLint unpackAlignment = ps ? ps->unpack_alignment : 4;
+    const GLint unpackRowLength = ps ? ps->unpack_row_length : 0;
+    const GLint unpackSkipRows = ps ? ps->unpack_skip_rows : 0;
+    const GLint unpackSkipPixels = ps ? ps->unpack_skip_pixels : 0;
+
+    const bool useChecksum = m_checksumCalculator->getVersion() > 0;
+    const size_t checksumSize = m_checksumCalculator->checksumByteSize();
+    const uint32_t totalSize = static_cast<uint32_t>(76 + checksumSize);
+    unsigned char* buf = m_stream->alloc(totalSize);
+    unsigned char* ptr = buf;
+
+    const uint32_t opcode =
+        isSubImage ? OP_glTexSubImage2DSharedAEMU : OP_glTexImage2DSharedAEMU;
+    std::memcpy(ptr, &opcode, 4); ptr += 4;
+    std::memcpy(ptr, &totalSize, 4); ptr += 4;
+    std::memcpy(ptr, &target, 4); ptr += 4;
+    std::memcpy(ptr, &level, 4); ptr += 4;
+    if (isSubImage) {
+        std::memcpy(ptr, &internalOrX, 4); ptr += 4;
+        std::memcpy(ptr, &yOrBorder, 4); ptr += 4;
+        std::memcpy(ptr, &width, 4); ptr += 4;
+        std::memcpy(ptr, &height, 4); ptr += 4;
+    } else {
+        std::memcpy(ptr, &internalOrX, 4); ptr += 4;
+        std::memcpy(ptr, &width, 4); ptr += 4;
+        std::memcpy(ptr, &height, 4); ptr += 4;
+        std::memcpy(ptr, &yOrBorder, 4); ptr += 4;
+    }
+    std::memcpy(ptr, &format, 4); ptr += 4;
+    std::memcpy(ptr, &type, 4); ptr += 4;
+    std::memcpy(ptr, &m_stagingResId, 4); ptr += 4;
+    std::memcpy(ptr, &dataOffset, 4); ptr += 4;
+    const uint32_t dataLen32 = static_cast<uint32_t>(packedSize);
+    std::memcpy(ptr, &dataLen32, 4); ptr += 4;
+    std::memcpy(ptr, &unpackAlignment, 4); ptr += 4;
+    std::memcpy(ptr, &unpackRowLength, 4); ptr += 4;
+    std::memcpy(ptr, &unpackSkipRows, 4); ptr += 4;
+    std::memcpy(ptr, &unpackSkipPixels, 4); ptr += 4;
+    std::memcpy(ptr, &newWriteSeq, 8); ptr += 8;
+
+    if (useChecksum) {
+        m_checksumCalculator->addBuffer(buf, ptr - buf);
+        m_checksumCalculator->writeChecksum(ptr, checksumSize);
+    }
+    return true;
 }
 
 void GL2Encoder::s_glCopyTexImage2D(void* self, GLenum target, GLint level,
@@ -3170,6 +3316,7 @@ void* GL2Encoder::s_glMapBufferOES(void* self, GLenum target, GLenum access) {
     GL2Encoder* ctx = (GL2Encoder*)self;
 
     RET_AND_SET_ERROR_IF(!GLESv2Validation::bufferTarget(ctx, target), GL_INVALID_ENUM, NULL);
+    RET_AND_SET_ERROR_IF(access != GL_WRITE_ONLY_OES, GL_INVALID_ENUM, NULL);
 
     GLuint boundBuffer = ctx->m_state->getBuffer(target);
 
@@ -3178,7 +3325,7 @@ void* GL2Encoder::s_glMapBufferOES(void* self, GLenum target, GLenum access) {
     BufferData* buf = ctx->m_shared->getBufferData(boundBuffer);
     RET_AND_SET_ERROR_IF(!buf, GL_INVALID_VALUE, NULL);
 
-    return ctx->glMapBufferRange(ctx, target, 0, buf->m_size, access);
+    return ctx->glMapBufferRange(ctx, target, 0, buf->m_size, GL_MAP_WRITE_BIT);
 }
 
 GLboolean GL2Encoder::s_glUnmapBufferOES(void* self, GLenum target) {
