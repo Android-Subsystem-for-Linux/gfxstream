@@ -76,10 +76,14 @@ void GLESv2Context::init(bool nativeTextureDecompressionEnabled, bool programBin
         setVertexArrayObject(0);
         setAttribute0value(0.0, 0.0, 0.0, 1.0);
 
+        const char* hostRenderer = (const char*)dispatcher().glGetString(GL_RENDERER);
+        if (hostRenderer && strstr(hostRenderer, "Adreno") != nullptr) {
+            setHostRendererIsAdreno(true);
+        }
         buildStrings(m_glesMajorVersion,
                      m_glesMinorVersion,
                      (const char*)dispatcher().glGetString(GL_VENDOR),
-                     (const char*)dispatcher().glGetString(GL_RENDERER),
+                     hostRenderer,
                      (const char*)dispatcher().glGetString(GL_VERSION),
                      sPickVersionStringPart(m_glesMajorVersion, m_glesMinorVersion));
         if (m_glesMajorVersion > 2 && !isGles2Gles()) {

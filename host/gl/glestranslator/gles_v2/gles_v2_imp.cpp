@@ -32,6 +32,7 @@
 #include <optional>
 #include <unordered_map>
 
+#include "adreno_shader_workaround.h"
 #include "angle_shader_parser.h"
 #include "gles_v2_context.h"
 #include "gles_v2_validate.h"
@@ -3927,8 +3928,11 @@ GL_APICALL void  GL_APIENTRY glShaderSource(GLuint shader, GLsizei count, const 
                         string[i]);
                 }
             }
-            ctx->dispatcher().glShaderSource(globalShaderName, count, string,
-                                         length);
+            if (sp->wasRewrittenForGles2Gles()) {
+                ctx->dispatcher().glShaderSource(globalShaderName, 1, sp->parsedLines(), NULL);
+            } else {
+                ctx->dispatcher().glShaderSource(globalShaderName, count, string, length);
+            }
         } else {
             if (sDebugPrintShaders) { // save repeated checks
                 for (GLsizei i = 0; i < 1; ++i) {
