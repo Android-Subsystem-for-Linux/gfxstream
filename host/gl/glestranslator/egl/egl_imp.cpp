@@ -911,7 +911,9 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
     EglConfig* cfg = nullptr;
     if (!stream && config != EGL_NO_CONFIG_KHR) {
         cfg = dpy->getConfig(config);
-        if (!cfg) RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_CONFIG);
+        if (!cfg) {
+            RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_CONFIG);
+        }
     }
 
     EGLint major_version = 0;
