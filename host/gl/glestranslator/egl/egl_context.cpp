@@ -27,6 +27,20 @@ unsigned int EglContext::s_nextContextHndl = 0;
 
 extern EglGlobalInfo* g_eglInfo; // defined in EglImp.cpp
 
+static EglConfig* resolveNativeConfig(EglDisplay* dpy, EglConfig* config) {
+    if (config) {
+        return config;
+    }
+    EglConfig* fallback = dpy->getDefaultConfig();
+    if (!fallback && dpy->nConfigs() > 0) {
+        EGLConfig first = nullptr;
+        if (dpy->getConfigs(&first, 1) == 1) {
+            fallback = dpy->getConfig(first);
+        }
+    }
+    return fallback;
+}
+
 bool EglContext::usingSurface(SurfacePtr surface) {
   return surface.get() == m_read.get() || surface.get() == m_draw.get();
 }
@@ -63,20 +77,30 @@ EglContext::EglContext(EglDisplay *dpy,
 
     if (stream) {
         EGLint configId = EGLint(stream->getBe32());
-        m_config = dpy->getConfig(configId);
-        if (!m_config) {
-            m_config = dpy->getDefaultConfig();
+        if (configId == 0) {
+            m_config = nullptr;
+        } else {
+            m_config = dpy->getConfig(configId);
+            if (!m_config) {
+                m_config = dpy->getDefaultConfig();
+            }
+            assert(m_config);
         }
-        assert(m_config);
         shareGroupId = static_cast<uint64_t>(stream->getBe64());
     }
 
     EglOS::Context* globalSharedContext = dpy->getGlobalSharedContext();
-    m_native =
-        dpy->nativeType()->createContext(
-            m_profileMask,
-            m_config->nativeFormat(),
-            globalSharedContext);
+    if (!m_config && dpy->nativeType()->supportsNoConfigContext()) {
+        m_native = dpy->nativeType()->createContext(
+                m_profileMask,
+                nullptr,
+                globalSharedContext);
+    } else if (EglConfig* nativeCfg = resolveNativeConfig(dpy, m_config)) {
+        m_native = dpy->nativeType()->createContext(
+                m_profileMask,
+                nativeCfg->nativeFormat(),
+                globalSharedContext);
+    }
 
     if (m_native) {
         // When loading from a snapshot, the first context within a share group
@@ -118,21 +142,24 @@ EglContext::~EglContext()
         rebindDraw = rebindCtx ? rebindCtx->draw() : nullptr;
         // we need to make the context current before releasing GL resources.
         // create a dummy surface first
-        pbSurface.reset(new EglPbufferSurface(m_dpy, m_config));
-        pbSurface->setAttrib(EGL_WIDTH, 1);
-        pbSurface->setAttrib(EGL_HEIGHT, 1);
-        EglOS::PbufferInfo pbInfo;
-        pbSurface->getDim(&pbInfo.width, &pbInfo.height, &pbInfo.largest);
-        pbSurface->getTexInfo(&pbInfo.target, &pbInfo.format);
-        pbInfo.hasMipmap = false;
-        EglOS::Surface* pb = m_dpy->nativeType()->createPbufferSurface(
-                m_config->nativeFormat(), &pbInfo);
-        assert(pb);
-        if (pb) {
-            const bool res = m_dpy->nativeType()->makeCurrent(pb, pb, m_native.get());
-            assert(res);
-            (void)res;
-            pbSurface->setNativePbuffer(pb);
+        EglConfig* dummyCfg = resolveNativeConfig(m_dpy, m_config);
+        if (dummyCfg) {
+            pbSurface.reset(new EglPbufferSurface(m_dpy, dummyCfg));
+            pbSurface->setAttrib(EGL_WIDTH, 1);
+            pbSurface->setAttrib(EGL_HEIGHT, 1);
+            EglOS::PbufferInfo pbInfo;
+            pbSurface->getDim(&pbInfo.width, &pbInfo.height, &pbInfo.largest);
+            pbSurface->getTexInfo(&pbInfo.target, &pbInfo.format);
+            pbInfo.hasMipmap = false;
+            EglOS::Surface* pb = m_dpy->nativeType()->createPbufferSurface(
+                    dummyCfg->nativeFormat(), &pbInfo);
+            assert(pb);
+            if (pb) {
+                const bool res = m_dpy->nativeType()->makeCurrent(pb, pb, m_native.get());
+                assert(res);
+                (void)res;
+                pbSurface->setNativePbuffer(pb);
+            }
         }
     }
     //
@@ -171,7 +198,7 @@ void EglContext::setSurfaces(SurfacePtr read,SurfacePtr draw)
 bool EglContext::getAttrib(EGLint attrib,EGLint* value) {
     switch(attrib) {
     case EGL_CONFIG_ID:
-        *value = m_config->id();
+        *value = m_config ? m_config->id() : 0;
         break;
     default:
         return false;
@@ -192,7 +219,7 @@ void EglContext::onSave(gfxstream::Stream* stream) {
     // It almost only works when snapshot saving and loading happens on the
     // same system with the same GPU driver and hardware.
     // TODO: make it more general
-    stream->putBe32(getConfig()->id());
+    stream->putBe32(m_config ? m_config->id() : 0);
     // Save shared group ID
     stream->putBe64(m_shareGroup->getId());
     m_shareGroup->onSave(stream);

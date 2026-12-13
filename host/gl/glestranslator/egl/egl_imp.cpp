@@ -403,6 +403,7 @@ EGLAPI const char * EGLAPIENTRY eglQueryString(EGLDisplay display, EGLint name) 
     static const char* version    = "1.4";
     static const char* extensions = "EGL_KHR_image EGL_KHR_image_base "
                                     "EGL_KHR_gl_texture_2D_image "
+                                    "EGL_KHR_no_config_context "
                                     "EGL_ANDROID_recordable ";
     if(!EglValidate::stringName(name)) {
         RETURN_ERROR(NULL,EGL_BAD_PARAMETER);
@@ -908,9 +909,11 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
 
     uint64_t shareGroupId = 0;
     EglConfig* cfg = nullptr;
-    if (!stream) {
+    if (!stream && config != EGL_NO_CONFIG_KHR) {
         cfg = dpy->getConfig(config);
-        if (!cfg) return EGL_NO_CONTEXT;
+        if (!cfg) {
+            RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_CONFIG);
+        }
     }
 
     EGLint major_version = 0;
@@ -1144,8 +1147,9 @@ EGLAPI EGLBoolean EGLAPIENTRY eglMakeCurrent(EGLDisplay display,
         }
 
         //surfaces compatibility check
-        if(!((*ctx->getConfig()).compatibleWith((*newDrawPtr->getConfig()))) ||
-           !((*ctx->getConfig()).compatibleWith((*newReadPtr->getConfig())))) {
+        if(ctx->getConfig() &&
+           (!((*ctx->getConfig()).compatibleWith((*newDrawPtr->getConfig()))) ||
+            !((*ctx->getConfig()).compatibleWith((*newReadPtr->getConfig()))))) {
             RETURN_ERROR(EGL_FALSE,EGL_BAD_MATCH);
         }
 

@@ -1681,6 +1681,8 @@ EGLBoolean eglSwapInterval(EGLDisplay dpy, EGLint interval)
     return EGL_TRUE;
 }
 
+static constexpr uint32_t kNoConfigContextIndex = UINT32_MAX;
+
 static EGLConfig chooseDefaultEglConfig(const EGLDisplay& display) {
     const EGLint attribs[] = {
         EGL_RED_SIZE,   8,
@@ -1691,9 +1693,9 @@ static EGLConfig chooseDefaultEglConfig(const EGLDisplay& display) {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
         EGL_NONE
     };
-    EGLint numConfigs;
-    EGLConfig config;
-    if (!eglChooseConfig(display, attribs, &config, 1, &numConfigs)) {
+    EGLint numConfigs = 0;
+    EGLConfig config = EGL_NO_CONFIG_KHR;
+    if (!eglChooseConfig(display, attribs, &config, 1, &numConfigs) || numConfigs == 0) {
         GFXSTREAM_ERROR("eglChooseConfig failed to select a default config");
         return EGL_NO_CONFIG_KHR;
     }
@@ -1704,11 +1706,10 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
 {
     VALIDATE_DISPLAY_INIT(dpy, EGL_NO_CONTEXT);
 
-    if (config == EGL_NO_CONFIG_KHR) {
-        config = chooseDefaultEglConfig(dpy);
+    const bool noConfig = (config == EGL_NO_CONFIG_KHR);
+    if (!noConfig) {
+        VALIDATE_CONFIG(config, EGL_NO_CONTEXT);
     }
-
-    VALIDATE_CONFIG(config, EGL_NO_CONTEXT);
 
     EGLint majorVersion = 1; //default
     EGLint minorVersion = 0;
@@ -1840,7 +1841,10 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
     if (majorVersion == 3 && minorVersion == 2) {
         rcMajorVersion = 4;
     }
-    uint32_t rcContext = rcEnc->rcCreateContext(rcEnc, (uintptr_t)s_display.getIndexOfConfig(config), rcShareCtx, rcMajorVersion);
+    const uint32_t configIndex = noConfig
+            ? kNoConfigContextIndex
+            : s_display.getIndexOfConfig(config);
+    uint32_t rcContext = rcEnc->rcCreateContext(rcEnc, configIndex, rcShareCtx, rcMajorVersion);
     if (!rcContext) {
         GFXSTREAM_ERROR("rcCreateContext returned 0");
         setErrorReturn(EGL_BAD_ALLOC, EGL_NO_CONTEXT);
@@ -1894,7 +1898,14 @@ static EGLSurface getOrCreateDummySurface(EGLContext_t* context) {
         EGL_HEIGHT, 16,
         EGL_NONE};
 
-    context->dummy_surface = eglCreatePbufferSurface(context->dpy, context->config, attribs);
+    EGLConfig surfaceConfig = context->config;
+    if (surfaceConfig == EGL_NO_CONFIG_KHR) {
+        surfaceConfig = chooseDefaultEglConfig(context->dpy);
+        if (surfaceConfig == EGL_NO_CONFIG_KHR) {
+            return EGL_NO_SURFACE;
+        }
+    }
+    context->dummy_surface = eglCreatePbufferSurface(context->dpy, surfaceConfig, attribs);
     if (context->dummy_surface == EGL_NO_SURFACE) {
         GFXSTREAM_ERROR("Unable to create a dummy PBuffer EGL surface");
     }
@@ -2124,7 +2135,12 @@ EGLBoolean eglQueryContext(EGLDisplay dpy, EGLContext ctx, EGLint attribute, EGL
     EGLBoolean ret = EGL_TRUE;
     switch (attribute) {
         case EGL_CONFIG_ID:
-            ret = s_display.getConfigAttrib(context->config, EGL_CONFIG_ID, value);
+            if (context->config == EGL_NO_CONFIG_KHR) {
+                *value = 0;
+                ret = EGL_TRUE;
+            } else {
+                ret = s_display.getConfigAttrib(context->config, EGL_CONFIG_ID, value);
+            }
             break;
         case EGL_CONTEXT_CLIENT_TYPE:
             *value = EGL_OPENGL_ES_API;

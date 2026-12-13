@@ -183,6 +183,8 @@ public:
                                              unsigned int* width,
                                              unsigned int* height) = 0;
 
+    virtual bool supportsNoConfigContext() { return false; }
+
     virtual std::shared_ptr<Context> createContext(
             EGLint profileMask,
             const PixelFormat* pixelFormat,
