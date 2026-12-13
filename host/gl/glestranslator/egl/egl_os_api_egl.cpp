@@ -354,6 +354,11 @@ public:
     void queryConfigs(int renderableType,
                       AddConfigCallback* addConfigFunc,
                       void* addConfigOpaque);
+    bool supportsNoConfigContext() override {
+        mDispatcher.ensureThreadInitialized();
+        const char* exts = mDispatcher.eglQueryString(mDisplay, EGL_EXTENSIONS);
+        return exts != nullptr && HasExtension(exts, "EGL_KHR_no_config_context");
+    }
     virtual std::shared_ptr<Context>
     createContext(EGLint profileMask,
                   const PixelFormat* pixelFormat,
@@ -720,7 +725,8 @@ EglOsEglDisplay::createContext(EGLint profileMask,
     D("%s\n", __FUNCTION__);
     mDispatcher.ensureThreadInitialized();
     const EglOsEglPixelFormat* format = (const EglOsEglPixelFormat*)pixelFormat;
-    D("with config %p\n", format->mConfigId);
+    const EGLConfig eglConfig = format ? format->mConfigId : EGL_NO_CONFIG_KHR;
+    D("with config %p\n", eglConfig);
 
     // Always GLES3
     std::vector<EGLint> attributes = { EGL_CONTEXT_CLIENT_VERSION, 3 };
@@ -745,7 +751,7 @@ EglOsEglDisplay::createContext(EGLint profileMask,
     // TODO: support GLES3.1
     EglOsEglContext* nativeSharedCtx = (EglOsEglContext*)sharedContext;
     EGLContext newNativeCtx = mDispatcher.eglCreateContext(
-            mDisplay, format->mConfigId,
+            mDisplay, eglConfig,
             nativeSharedCtx ? nativeSharedCtx->context() : nullptr,
             attributes.data());
     CHECK_EGL_ERR
