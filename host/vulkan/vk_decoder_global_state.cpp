@@ -63,6 +63,7 @@
 #include "gfxstream/strings.h"
 #include "render-utils/stream.h"
 #include "render_thread_info_vk.h"
+#include "spirv_struct_io_lower.h"
 #include "trivial_stream.h"
 #include "vk_android_native_buffer_operations.h"
 #include "vk_common_operations.h"
@@ -7169,8 +7170,32 @@ class VkDecoderGlobalState::Impl {
         auto device = unbox_VkDevice(boxed_device);
         auto deviceDispatch = dispatch_VkDevice(boxed_device);
 
+        bool isQualcommDevice = false;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (const auto* deviceInfo = gfxstream::base::find(mDeviceInfo, device)) {
+                if (const auto* physicalDeviceInfo =
+                        gfxstream::base::find(mPhysdevInfo, deviceInfo->physicalDevice)) {
+                    isQualcommDevice = physicalDeviceInfo->props.vendorID == kQualcommVendorId;
+                }
+            }
+        }
+
+        VkShaderModuleCreateInfo modifiedCreateInfo;
+        std::vector<uint32_t> loweredCode;
+        const VkShaderModuleCreateInfo* createInfoToUse = pCreateInfo;
+        if (isQualcommDevice && pCreateInfo && pCreateInfo->pCode &&
+            (pCreateInfo->codeSize % sizeof(uint32_t)) == 0 &&
+            LowerStructIoVariables(pCreateInfo->pCode, pCreateInfo->codeSize / sizeof(uint32_t),
+                                   &loweredCode)) {
+            modifiedCreateInfo = *pCreateInfo;
+            modifiedCreateInfo.codeSize = loweredCode.size() * sizeof(uint32_t);
+            modifiedCreateInfo.pCode = loweredCode.data();
+            createInfoToUse = &modifiedCreateInfo;
+        }
+
         VkResult result =
-            deviceDispatch->vkCreateShaderModule(device, pCreateInfo, nullptr, pShaderModule);
+            deviceDispatch->vkCreateShaderModule(device, createInfoToUse, nullptr, pShaderModule);
         if (result != VK_SUCCESS) {
             return result;
         }
