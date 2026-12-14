@@ -551,12 +551,10 @@ void VirtioGpuResource::AttachIov(struct iovec* iov, uint32_t num_iovs) {
         // Single-iovec PIPE transfers operate directly on mIovs[0] without copying through
         // mLinear, and PIPE resources may also back shared texture staging rings.
         ExternalObjectManager::get()->registerStagingIov(mId, iov[0].iov_base, iov[0].iov_len);
-        return;
     }
-
-    if (linearSize > 0) {
-        mLinear.resize(linearSize, 0);
-    }
+    // Defer mLinear allocation until a CPU TransferRead/TransferWrite actually touches it.
+    // GPU-backed COLOR_BUFFER resources frequently attach large backing iovs without ever
+    // issuing CPU transfers.
 }
 
 void VirtioGpuResource::AttachToContext(VirtioGpuContextId contextId) {
@@ -690,6 +688,25 @@ int VirtioGpuResource::GetCaching(uint32_t* outCaching) const {
     return -EINVAL;
 }
 
+static int EnsureLinearBacking(std::vector<char>& linear,
+                               const std::vector<struct iovec>& iovs,
+                               VirtioGpuResourceId id) {
+    if (!linear.empty()) {
+        return 0;
+    }
+    size_t total = 0;
+    for (const auto& iov : iovs) {
+        if (!SafeAddSizeT(total, iov.iov_len, &total)) {
+            GFXSTREAM_ERROR("Failed to transfer: iov length overflows for resource %d.", id);
+            return -EINVAL;
+        }
+    }
+    if (total > 0) {
+        linear.resize(total, 0);
+    }
+    return 0;
+}
+
 // Corresponds to Virtio GPU "TransferFromHost" commands and VMM requests to
 // copy into display buffers.
 int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,
@@ -715,16 +732,16 @@ int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,
             }
             return mHostPipe->TransferFromHost(static_cast<char*>(mIovs[0].iov_base) + x, w);
         }
-        if (mLinear.empty()) {
-            const auto& targetIovs = iovs ? *iovs : mIovs;
-            size_t total = 0;
-            for (const auto& iov : targetIovs) {
-                total += iov.iov_len;
-            }
-            mLinear.resize(total, 0);
+        ret = EnsureLinearBacking(mLinear, iovs ? *iovs : mIovs, mId);
+        if (ret != 0) {
+            return ret;
         }
         ret = ReadFromPipeToLinear(offset, box);
     } else if (mResourceType == VirtioGpuResourceType::BUFFER) {
+        ret = EnsureLinearBacking(mLinear, iovs ? *iovs : mIovs, mId);
+        if (ret != 0) {
+            return ret;
+        }
         ret = ReadFromBufferToLinear(offset, box);
     } else if (mResourceType == VirtioGpuResourceType::COLOR_BUFFER) {
         // VMM display fallback (e.g. non-AHB DMA_BUF ColorBuffers) calls TransferRead with
@@ -785,6 +802,11 @@ int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,
             if (mLinear.empty()) {
                 mLinear.resize(requiredSize, 0);
             }
+        } else {
+            ret = EnsureLinearBacking(mLinear, mIovs, mId);
+            if (ret != 0) {
+                return ret;
+            }
         }
         ret = ReadFromColorBufferToLinear(offset, box);
     } else {
@@ -816,6 +838,11 @@ int VirtioGpuResource::TransferWrite(uint64_t offset, stream_renderer_box* box,
         return -EINVAL;
     }
 
+    if (mResourceType == VirtioGpuResourceType::BLOB) {
+        GFXSTREAM_ERROR("Failed to transfer: unexpected blob.");
+        return -EINVAL;
+    }
+
     if (mResourceType == VirtioGpuResourceType::PIPE && !iovs && mIovs.size() == 1 && mHostPipe) {
         const size_t x = static_cast<size_t>(box->x);
         const size_t w = static_cast<size_t>(box->w);
@@ -827,17 +854,12 @@ int VirtioGpuResource::TransferWrite(uint64_t offset, stream_renderer_box* box,
         return mHostPipe->TransferToHost(static_cast<const char*>(mIovs[0].iov_base) + x, w);
     }
 
-    if (mResourceType == VirtioGpuResourceType::PIPE && mLinear.empty()) {
-        const auto& srcIovs = iovs ? *iovs : mIovs;
-        size_t total = 0;
-        for (const auto& iov : srcIovs) {
-            total += iov.iov_len;
-        }
-        mLinear.resize(total, 0);
+    int ret = EnsureLinearBacking(mLinear, iovs ? *iovs : mIovs, mId);
+    if (ret != 0) {
+        return ret;
     }
 
     // First, copy from the desired iov to this resource's linear buffer:
-    int ret = 0;
     if (iovs) {
         ret = TransferFromIov(offset, box, *iovs);
     } else {
@@ -849,10 +871,7 @@ int VirtioGpuResource::TransferWrite(uint64_t offset, stream_renderer_box* box,
     }
 
     // Second, copy from this resource's linear buffer to the underlying backend resource:
-    if (mResourceType == VirtioGpuResourceType::BLOB) {
-        GFXSTREAM_ERROR("Failed to transfer: unexpected blob.");
-        return -EINVAL;
-    } else if (mResourceType == VirtioGpuResourceType::PIPE) {
+    if (mResourceType == VirtioGpuResourceType::PIPE) {
         return WriteToPipeFromLinear(offset, box);
     } else if (mResourceType == VirtioGpuResourceType::BUFFER) {
         return WriteToBufferFromLinear(offset, box);

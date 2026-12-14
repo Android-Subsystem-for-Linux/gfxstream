@@ -844,6 +844,9 @@ static void InitExtensionString(GLSupport& glSupport, std::string& ext) {
     if (glSupport.GL_EXT_TEXTURE_FORMAT_BGRA8888) {
         ext += "GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 ";
     }
+    if (glSupport.ext_GL_EXT_read_format_bgra) {
+        ext += "GL_EXT_read_format_bgra ";
+    }
     if (glSupport.ext_GL_EXT_texture_buffer) {
         ext += "GL_EXT_texture_buffer ";
     }

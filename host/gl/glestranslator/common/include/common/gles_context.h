@@ -86,6 +86,7 @@ struct GLSupport {
 
     Version glslVersion;
     bool GL_EXT_TEXTURE_FORMAT_BGRA8888 = false;
+    bool ext_GL_EXT_read_format_bgra = false;
     bool GL_EXT_FRAMEBUFFER_OBJECT = false;
     bool GL_ARB_VERTEX_BLEND = false;
     bool GL_ARB_MATRIX_PALETTE = false;

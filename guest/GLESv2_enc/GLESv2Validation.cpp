@@ -557,6 +557,7 @@ bool readPixelsFormat(GLenum format) {
     case GL_RGB_INTEGER:
     case GL_RGBA:
     case GL_RGBA_INTEGER:
+    case GL_BGRA_EXT:
     case GL_LUMINANCE_ALPHA:
     case GL_LUMINANCE:
     case GL_ALPHA:
@@ -575,6 +576,8 @@ bool readPixelsType(GLenum format) {
     case GL_UNSIGNED_SHORT_5_6_5:
     case GL_UNSIGNED_SHORT_4_4_4_4:
     case GL_UNSIGNED_SHORT_5_5_5_1:
+    case GL_UNSIGNED_SHORT_4_4_4_4_REV_EXT:
+    case GL_UNSIGNED_SHORT_1_5_5_5_REV_EXT:
     case GL_UNSIGNED_INT:
     case GL_UNSIGNED_INT_2_10_10_10_REV:
     case GL_UNSIGNED_INT_10F_11F_11F_REV:
@@ -589,6 +592,9 @@ bool pixelOp(GLenum format,GLenum type) {
      case GL_UNSIGNED_SHORT_4_4_4_4:
      case GL_UNSIGNED_SHORT_5_5_5_1:
          return format == GL_RGBA;
+     case GL_UNSIGNED_SHORT_4_4_4_4_REV_EXT:
+     case GL_UNSIGNED_SHORT_1_5_5_5_REV_EXT:
+         return format == GL_BGRA_EXT;
      case GL_UNSIGNED_SHORT_5_6_5:
          return format == GL_RGB;
      }
