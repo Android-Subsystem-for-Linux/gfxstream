@@ -20,6 +20,10 @@
 
 #include "gfxstream/common/logging.h"
 
+#ifndef GL_CLAMP_TO_BORDER
+#define GL_CLAMP_TO_BORDER 0x812D
+#endif
+
 #define LIST_VALID_TEX_INTERNALFORMATS(f) \
     f(GL_BGRA8_EXT) \
     f(GL_R8) \
@@ -794,7 +798,8 @@ bool textureParamValue(GL2Encoder* ctx, GLenum pname, GLint intval, GLfloat floa
         return
             (enumval == GL_CLAMP_TO_EDGE) ||
             (enumval == GL_REPEAT) ||
-            (enumval == GL_MIRRORED_REPEAT);
+            (enumval == GL_MIRRORED_REPEAT) ||
+            (enumval == GL_CLAMP_TO_BORDER);
     case GL_TEXTURE_MAX_ANISOTROPY_EXT:
         return true;
     case GL_TEXTURE_IMMUTABLE_FORMAT:

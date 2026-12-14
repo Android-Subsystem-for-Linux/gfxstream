@@ -706,9 +706,13 @@ std::string EmulationGl::getEglString(EGLenum name) {
     }
 
     std::string eglStr(str);
-    if ((mGlesDispatchMaxVersion >= GLES_DISPATCH_MAX_VERSION_3_0) &&
+    if (name == EGL_EXTENSIONS &&
+        (mGlesDispatchMaxVersion >= GLES_DISPATCH_MAX_VERSION_3_0) &&
         mFeatures.GlesDynamicVersion.enabled() &&
         eglStr.find("EGL_KHR_create_context") == std::string::npos) {
+        if (!eglStr.empty() && eglStr.back() != ' ') {
+            eglStr += ' ';
+        }
         eglStr += "EGL_KHR_create_context ";
     }
 

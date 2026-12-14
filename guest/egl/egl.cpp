@@ -901,7 +901,7 @@ EGLBoolean egl_pbuffer_surface_t::init(GLenum pixelFormat)
     if (!rcColorBuffer) {
         GFXSTREAM_ERROR("rcCreateColorBuffer returned 0");
         return EGL_FALSE;
-    } else {
+    } else if (grallocHelper->getGrallocType() == gfxstream::GRALLOC_TYPE_GOLDFISH) {
         refcountPipeFd = qemu_pipe_open("refcount");
         //Send color buffer handle in case RefCountPipe feature is turned on.
         if (qemu_pipe_valid(refcountPipeFd)) {
