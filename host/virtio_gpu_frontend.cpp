@@ -264,14 +264,51 @@ int VirtioGpuFrontend::processAddressSpaceCommandLocked(VirtioGpuCtxId ctxId,
     return 0;
 }
 
+int VirtioGpuFrontend::processContextPing(VirtioGpuCtxId ctxId, const uint8_t* cmd_buffer,
+                                          uint32_t cmd_buffer_size) {
+    gfxstream::gfxstreamContextPing contextPing = {};
+    if (!SafeDecode(contextPing, cmd_buffer, cmd_buffer_size)) {
+        GFXSTREAM_ERROR("failed to decode contextPing");
+        return -EINVAL;
+    }
+
+    uint32_t asgId = 0;
+    {
+        std::shared_lock<std::shared_mutex> lock(mStateMutex);
+        auto contextIt = mContexts.find(ctxId);
+        if (contextIt == mContexts.end()) {
+            GFXSTREAM_ERROR("ctx id %u not found", ctxId);
+            return -EINVAL;
+        }
+        auto asgIdOpt = contextIt->second.FindAddressSpaceGraphicsHandle(contextPing.resourceId);
+        if (!asgIdOpt) {
+            GFXSTREAM_ERROR(
+                "failed to ping ASG instance on context %u resource %u: ASG not found.", ctxId,
+                contextPing.resourceId);
+            return -EINVAL;
+        }
+        asgId = *asgIdOpt;
+    }
+
+    AddressSpaceDevicePingInfo ping = {
+        .metadata = ASG_NOTIFY_AVAILABLE,
+    };
+    get_gfxstream_address_space_ops().ping_at_hva(asgId, &ping);
+    return 0;
+}
+
 int VirtioGpuFrontend::processAddressSpaceCommand(VirtioGpuCtxId ctxId, const uint8_t* cmd_buffer,
                                                   uint32_t cmd_buffer_size) {
+    gfxstream::gfxstreamHeader header = {};
+    if (cmd_buffer && SafeDecode(header, cmd_buffer, cmd_buffer_size) &&
+        header.opCode == GFXSTREAM_CONTEXT_PING) {
+        return processContextPing(ctxId, cmd_buffer, cmd_buffer_size);
+    }
     std::unique_lock<std::shared_mutex> lock(mStateMutex);
     return processAddressSpaceCommandLocked(ctxId, cmd_buffer, cmd_buffer_size);
 }
 
 int VirtioGpuFrontend::processCommand(const struct stream_renderer_command* cmd) {
-    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     if (!cmd) {
         GFXSTREAM_ERROR("missing command");
         return -EINVAL;
@@ -289,15 +326,21 @@ int VirtioGpuFrontend::processCommand(const struct stream_renderer_command* cmd)
         return -EINVAL;
     }
 
-    VirtioGpuRing ring = VirtioGpuRingGlobal{};
-    D("ctx: %u, ring: %s cmd_buffer: %p size: %d", cmd->ctx_id,
-      to_string(ring).c_str(), cmd_buffer, cmd_buffer_size);
-
     gfxstream::gfxstreamHeader header = {};
     if (!SafeDecode(header, cmd_buffer, cmd_buffer_size)) {
         GFXSTREAM_ERROR("failed to decode command header");
         return -EINVAL;
     }
+
+    if (header.opCode == GFXSTREAM_CONTEXT_PING) {
+        GFXSTREAM_TRACE_EVENT(GFXSTREAM_TRACE_STREAM_RENDERER_CATEGORY, "GFXSTREAM_CONTEXT_PING");
+        return processContextPing(cmd->ctx_id, cmd_buffer, cmd_buffer_size);
+    }
+
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
+    VirtioGpuRing ring = VirtioGpuRingGlobal{};
+    D("ctx: %u, ring: %s cmd_buffer: %p size: %d", cmd->ctx_id,
+      to_string(ring).c_str(), cmd_buffer, cmd_buffer_size);
 
     switch (header.opCode) {
         case GFXSTREAM_CONTEXT_CREATE:
