@@ -450,7 +450,7 @@ static EGLint rcGetGLString(EGLenum name, void* buffer, EGLint bufferSize) {
         shouldEnableVulkan(features) && shouldEnableCreateResourcesWithRequirements();
     bool YUV420888toNV21Enabled = features.Yuv420888ToNv21.enabled();
     bool YUVCacheEnabled = features.YuvCache.enabled();
-    bool AsyncUnmapBufferEnabled = features.AsyncComposeSupport.enabled();
+    bool AsyncUnmapBufferEnabled = true;
     bool vulkanIgnoredHandlesEnabled =
         shouldEnableVulkan(features) && features.VulkanIgnoredHandles.enabled();
     bool virtioGpuNextEnabled = features.VirtioGpuNext.enabled();
