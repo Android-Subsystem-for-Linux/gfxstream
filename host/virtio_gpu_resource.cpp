@@ -707,6 +707,30 @@ static int EnsureLinearBacking(std::vector<char>& linear,
     return 0;
 }
 
+int VirtioGpuResource::TryPrepareDirectPipeTransfer(const stream_renderer_box* box,
+                                                    bool hasCallerIovs,
+                                                    DirectPipeTransfer* out) const {
+    if (mResourceType != VirtioGpuResourceType::PIPE || hasCallerIovs || mIovs.size() != 1 ||
+        !mHostPipe) {
+        return 1;
+    }
+    if (!box) {
+        GFXSTREAM_ERROR("Failed to transfer: missing box.");
+        return -EINVAL;
+    }
+    const size_t x = static_cast<size_t>(box->x);
+    const size_t w = static_cast<size_t>(box->w);
+    if (x > mIovs[0].iov_len || w > mIovs[0].iov_len - x) {
+        GFXSTREAM_ERROR("mIovs[0] is too small for pipe transfer! size: %zu, x: %u, w: %u",
+                        mIovs[0].iov_len, box->x, box->w);
+        return -EINVAL;
+    }
+    out->pipe = mHostPipe;
+    out->ptr = static_cast<char*>(mIovs[0].iov_base) + x;
+    out->len = w;
+    return 0;
+}
+
 // Corresponds to Virtio GPU "TransferFromHost" commands and VMM requests to
 // copy into display buffers.
 int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,

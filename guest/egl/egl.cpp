@@ -542,10 +542,13 @@ egl_window_surface_t::~egl_window_surface_t() {
     DEFINE_HOST_CONNECTION;
     if (rcSurface && rcEnc) {
         rcEnc->rcDestroyWindowSurface(rcEnc, rcSurface);
+        if (hostCon) {
+            hostCon->flush();
+        }
     }
 
-    auto* anwHelper = hostCon->anwHelper();
-    if (buffer) {
+    auto* anwHelper = hostCon ? hostCon->anwHelper() : nullptr;
+    if (buffer && anwHelper) {
         EGLClientBuffer pendingBuffer = buffer;
         buffer = nullptr;
         anwHelper->cancelBuffer(nativeWindow, pendingBuffer);
@@ -848,6 +851,7 @@ egl_pbuffer_surface_t::~egl_pbuffer_surface_t()
             }
         }
         if (rcSurface)     rcEnc->rcDestroyWindowSurface(rcEnc, rcSurface);
+        if (hostCon)       hostCon->flush();
     }
 }
 
@@ -1549,6 +1553,9 @@ static EGLBoolean s_eglReleaseThreadImpl(EGLThreadInfo* tInfo) {
     }
     tInfo->currentContext = 0;
 
+    if (hostCon) {
+        hostCon->flush();
+    }
     HostConnection::exit();
 
     return EGL_TRUE;
@@ -1877,6 +1884,9 @@ EGLBoolean eglDestroyContext(EGLDisplay dpy, EGLContext ctx)
     if (context->rcContext) {
         DEFINE_AND_VALIDATE_HOST_CONNECTION(EGL_FALSE);
         rcEnc->rcDestroyContext(rcEnc, context->rcContext);
+        if (hostCon) {
+            hostCon->flush();
+        }
         context->rcContext = 0;
     }
 
@@ -1975,6 +1985,9 @@ EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLC
     DEFINE_AND_VALIDATE_HOST_CONNECTION(EGL_FALSE);
     if (rcEnc->hasAsyncFrameCommands()) {
         rcEnc->rcMakeCurrentAsync(rcEnc, ctxHandle, drawHandle, readHandle);
+        if (!context && hostCon) {
+            hostCon->flush();
+        }
     } else {
         rcEnc->rcMakeCurrent(rcEnc, ctxHandle, drawHandle, readHandle);
     }
@@ -2484,6 +2497,9 @@ EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
         if (rcEnc->hasVirtioGpuNativeSync() || rcEnc->hasNativeSync()) {
             if (rcEnc->hasAsyncFrameCommands()) {
                 rcEnc->rcDestroySyncKHRAsync(rcEnc, sync->handle);
+                if (hostCon) {
+                    hostCon->flush();
+                }
             } else {
                 rcEnc->rcDestroySyncKHR(rcEnc, sync->handle);
             }

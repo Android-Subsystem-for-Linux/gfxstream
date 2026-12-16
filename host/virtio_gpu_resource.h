@@ -73,6 +73,19 @@ class VirtioGpuResource {
                      const stream_renderer_import_data* import_data);
 
     VirtioGpuResourceId GetId() const { return mId; }
+    VirtioGpuResourceType ResourceType() const { return mResourceType; }
+
+    struct DirectPipeTransfer {
+        std::shared_ptr<VirtioGpuPipe> pipe;
+        char* ptr = nullptr;
+        size_t len = 0;
+    };
+
+    // Inspects whether this resource can execute a lock-free single-iovec PIPE transfer.
+    // Returns 0 and populates `out` if eligible, 1 if the caller must take the locked slow path,
+    // or a negative errno if `box` is invalid or out of bounds.
+    int TryPrepareDirectPipeTransfer(const stream_renderer_box* box, bool hasCallerIovs,
+                                     DirectPipeTransfer* out) const;
 
     void AttachIov(struct iovec* iov, uint32_t num_iovs);
     void DetachIov();

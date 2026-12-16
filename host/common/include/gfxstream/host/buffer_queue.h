@@ -70,7 +70,7 @@ public:
 
     // A blocking call that will wait until one can send a buffer to the queue.
     void waitUntilPushableLocked() {
-        if (!canPushLocked()) {
+        if (!mClosed && mCount >= (int)mBuffers.size()) {
             mCanPush.wait(&mLock);
         }
     }
@@ -252,12 +252,8 @@ private:
     }
 
     void wakeAllWaiters() {
-        if (mCount == (int)mBuffers.size()) {
-            mCanPush.broadcast();
-        }
-        if (mCount == 0) {
-            mCanPop.broadcast();
-        }
+        mCanPush.broadcast();
+        mCanPop.broadcast();
     }
 
   private:

@@ -351,3 +351,23 @@ cc_test(
         "@com_google_googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "virtio_gpu_pipe_test",
+    size = "small",
+    srcs = [
+        "virtio_gpu.h",
+        "virtio_gpu_pipe.cpp",
+        "virtio_gpu_pipe.h",
+        "virtio_gpu_pipe_test.cpp",
+    ],
+    copts = GFXSTREAM_HOST_COPTS,
+    local_defines = GFXSTREAM_HOST_DEFINES,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":gfxstream_backend_headers",
+        "//common/base:gfxstream_common_base_headers",
+        "//common/logging:gfxstream_common_logging",
+        "//host/common:gfxstream_host_common_headers",
+    ],
+)

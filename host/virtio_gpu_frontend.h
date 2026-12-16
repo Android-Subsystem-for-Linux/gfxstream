@@ -17,7 +17,10 @@
 #include <stdint.h>
 
 #include <memory>
+#include <optional>
+#include <shared_mutex>
 #include <unordered_map>
+#include <vector>
 
 extern "C" {
 #include "gfxstream/virtio-gpu-gfxstream-renderer-unstable.h"
@@ -123,6 +126,15 @@ class VirtioGpuFrontend {
    private:
     VirtioGpuTimelines::FenceCompletionCallback getFenceCompletionCallback();
 
+    int processAddressSpaceCommandLocked(VirtioGpuContextId ctxId, const uint8_t* cmd_buffer,
+                                         uint32_t cmd_buffer_size);
+    void detachResourceLocked(uint32_t ctxId, uint32_t resId,
+                              std::shared_ptr<VirtioGpuPipe>* pipeToClose);
+    void unrefResourceLocked(uint32_t resId, std::optional<VirtioGpuResource>* removedResource,
+                             std::vector<std::shared_ptr<VirtioGpuPipe>>* pipesToClose);
+    int destroyContextLocked(VirtioGpuContextId handle,
+                             std::optional<VirtioGpuContext>* removedContext);
+
     int destroyVirtioGpuObjects();
 
 #ifdef GFXSTREAM_BUILD_WITH_SNAPSHOT_FRONTEND_SUPPORT
@@ -140,6 +152,11 @@ class VirtioGpuFrontend {
     gfxstream::host::FeatureSet mFeatures;
     stream_renderer_fence_callback mFenceCallback;
     uint32_t mPageSize = 4096;
+
+    // Protects mContexts, mResources, mSyncMap, and mVirtioGpuTimelines lifetime.
+    // Single-iovec PIPE transfers take a short shared_lock to extract the pipe
+    // and validated buffer slice, then release mStateMutex before blocking I/O.
+    mutable std::shared_mutex mStateMutex;
 
     // State that is preserved across snapshots:
     //

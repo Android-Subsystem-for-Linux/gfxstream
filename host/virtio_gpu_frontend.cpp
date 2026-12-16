@@ -94,6 +94,7 @@ VirtioGpuFrontend::VirtioGpuFrontend() {
 int VirtioGpuFrontend::init(RendererPtr renderer, void* cookie,
                             const gfxstream::host::FeatureSet& features,
                             stream_renderer_fence_callback fence_callback) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     GFXSTREAM_DEBUG("cookie: %p", cookie);
     mRenderer = renderer;
     mCookie = cookie;
@@ -111,27 +112,36 @@ int VirtioGpuFrontend::init(RendererPtr renderer, void* cookie,
 void VirtioGpuFrontend::teardown() {
     destroyVirtioGpuObjects();
 
-    if (mRenderer) {
-        mRenderer->finish();
+    RendererPtr renderer;
+    {
+        std::unique_lock<std::shared_mutex> lock(mStateMutex);
+        renderer = std::move(mRenderer);
+    }
 
-        bool success = mRenderer->destroyOpenGLSubwindow();
+    if (renderer) {
+        renderer->finish();
+
+        bool success = renderer->destroyOpenGLSubwindow();
         if (!success) {
             GFXSTREAM_WARNING("Failed to destroy renderer window.");
         }
 
-        mRenderer->stop(/*wait*/ true);
-        mRenderer.reset();
+        renderer->stop(/*wait*/ true);
+        renderer.reset();
     }
 
     // sFrontend() is a never-deleted singleton, so any member not reset here
     // survives into the next stream_renderer_init(). Reset the timelines after
     // the renderer has stopped so no stale fence/task state (or late completion
     // callback) lingers across re-initialization.
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     mVirtioGpuTimelines.reset();
+    mSyncMap.clear();
 }
 
 int VirtioGpuFrontend::createContext(VirtioGpuCtxId contextId, uint32_t nlen, const char* name,
                                      uint32_t contextInit) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     std::string contextName(name, nlen);
 
     GFXSTREAM_DEBUG("ctxid: %u len: %u name: %s", contextId, nlen, contextName.c_str());
@@ -160,7 +170,8 @@ VirtioGpuTimelines::FenceCompletionCallback VirtioGpuFrontend::getFenceCompletio
     };
 }
 
-int VirtioGpuFrontend::destroyContext(VirtioGpuCtxId contextId) {
+int VirtioGpuFrontend::destroyContextLocked(VirtioGpuCtxId contextId,
+                                            std::optional<VirtioGpuContext>* removedContext) {
     GFXSTREAM_DEBUG("ctxid: %u", contextId);
 
     auto contextIt = mContexts.find(contextId);
@@ -168,11 +179,26 @@ int VirtioGpuFrontend::destroyContext(VirtioGpuCtxId contextId) {
         GFXSTREAM_ERROR("failed to destroy context %d: context not found", contextId);
         return -EINVAL;
     }
-    auto& context = contextIt->second;
-
-    context.Destroy(get_gfxstream_address_space_ops());
-
+    *removedContext = std::move(contextIt->second);
     mContexts.erase(contextIt);
+    return 0;
+}
+
+int VirtioGpuFrontend::destroyContext(VirtioGpuCtxId contextId) {
+    std::optional<VirtioGpuContext> removed;
+    {
+        std::unique_lock<std::shared_mutex> lock(mStateMutex);
+        int ret = destroyContextLocked(contextId, &removed);
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    // Destroy and drop VirtioGpuContext outside mStateMutex so Close() and
+    // ~RenderChannelImpl() (which waits for RenderThread exit) never block
+    // concurrent frontend operations or deadlock on mStateMutex.
+    if (removed) {
+        removed->Destroy(get_gfxstream_address_space_ops());
+    }
     return 0;
 }
 
@@ -187,7 +213,9 @@ bool SafeDecode(T& out, const uint8_t* buffer, uint32_t buffer_size) {
     return true;
 }
 
-int VirtioGpuFrontend::processAddressSpaceCommand(VirtioGpuCtxId ctxId, const uint8_t* cmd_buffer, uint32_t cmd_buffer_size) {
+int VirtioGpuFrontend::processAddressSpaceCommandLocked(VirtioGpuCtxId ctxId,
+                                                        const uint8_t* cmd_buffer,
+                                                        uint32_t cmd_buffer_size) {
     gfxstream::gfxstreamHeader header = {};
     if (!SafeDecode(header, cmd_buffer, cmd_buffer_size)) {
         GFXSTREAM_ERROR("failed to decode header");
@@ -236,7 +264,14 @@ int VirtioGpuFrontend::processAddressSpaceCommand(VirtioGpuCtxId ctxId, const ui
     return 0;
 }
 
+int VirtioGpuFrontend::processAddressSpaceCommand(VirtioGpuCtxId ctxId, const uint8_t* cmd_buffer,
+                                                  uint32_t cmd_buffer_size) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
+    return processAddressSpaceCommandLocked(ctxId, cmd_buffer, cmd_buffer_size);
+}
+
 int VirtioGpuFrontend::processCommand(const struct stream_renderer_command* cmd) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     if (!cmd) {
         GFXSTREAM_ERROR("missing command");
         return -EINVAL;
@@ -271,7 +306,7 @@ int VirtioGpuFrontend::processCommand(const struct stream_renderer_command* cmd)
             GFXSTREAM_TRACE_EVENT(GFXSTREAM_TRACE_STREAM_RENDERER_CATEGORY,
                                   "GFXSTREAM_CONTEXT_[CREATE|PING]");
 
-            if (processAddressSpaceCommand(cmd->ctx_id, cmd_buffer, cmd->cmd_size)) {
+            if (processAddressSpaceCommandLocked(cmd->ctx_id, cmd_buffer, cmd->cmd_size)) {
                 return -EINVAL;
             }
             break;
@@ -428,14 +463,19 @@ int VirtioGpuFrontend::processCommand(const struct stream_renderer_command* cmd)
 }
 
 int VirtioGpuFrontend::createFence(uint64_t fence_id, const VirtioGpuRing& ring) {
+    std::shared_lock<std::shared_mutex> lock(mStateMutex);
     D("fenceid: %llu ring: %s", (unsigned long long)fence_id, to_string(ring).c_str());
 
+    if (!mVirtioGpuTimelines) {
+        return -EINVAL;
+    }
     mVirtioGpuTimelines->enqueueFence(ring, fence_id);
 
     return 0;
 }
 
 int VirtioGpuFrontend::acquireContextFence(uint32_t contextId, uint64_t fenceId) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     auto contextIt = mContexts.find(contextId);
     if (contextIt == mContexts.end()) {
         GFXSTREAM_ERROR("failed to acquire context %u fence: context not found", contextId);
@@ -454,10 +494,16 @@ int VirtioGpuFrontend::acquireContextFence(uint32_t contextId, uint64_t fenceId)
     return 0;
 }
 
-void VirtioGpuFrontend::poll() { mVirtioGpuTimelines->poll(); }
+void VirtioGpuFrontend::poll() {
+    std::shared_lock<std::shared_mutex> lock(mStateMutex);
+    if (mVirtioGpuTimelines) {
+        mVirtioGpuTimelines->poll();
+    }
+}
 
 int VirtioGpuFrontend::createResource(struct stream_renderer_resource_create_args* args,
                                       struct iovec* iov, uint32_t num_iovs) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     auto resourceOpt = VirtioGpuResource::Create(args, iov, num_iovs);
     if (!resourceOpt) {
         GFXSTREAM_ERROR("Failed to create resource %u.", args->handle);
@@ -470,6 +516,7 @@ int VirtioGpuFrontend::createResource(struct stream_renderer_resource_create_arg
 int VirtioGpuFrontend::importResource(uint32_t res_handle,
                                       const struct stream_renderer_handle* import_handle,
                                       const struct stream_renderer_import_data* import_data) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     if (!import_handle) {
         GFXSTREAM_ERROR("import_handle was not provided in call to importResource for handle: %d",
                         res_handle);
@@ -519,7 +566,9 @@ int VirtioGpuFrontend::importResource(uint32_t res_handle,
     return resourceIt->second.ImportHandle(import_handle, import_data);
 }
 
-void VirtioGpuFrontend::unrefResource(uint32_t resourceId) {
+void VirtioGpuFrontend::unrefResourceLocked(
+    uint32_t resourceId, std::optional<VirtioGpuResource>* removedResource,
+    std::vector<std::shared_ptr<VirtioGpuPipe>>* pipesToClose) {
     D("resource: %u", resourceId);
 
     auto resourceIt = mResources.find(resourceId);
@@ -528,15 +577,34 @@ void VirtioGpuFrontend::unrefResource(uint32_t resourceId) {
 
     auto attachedContextIds = resource.GetAttachedContexts();
     for (auto contextId : attachedContextIds) {
-        detachResource(contextId, resourceId);
+        std::shared_ptr<VirtioGpuPipe> pipeToClose;
+        detachResourceLocked(contextId, resourceId, &pipeToClose);
+        if (pipeToClose) {
+            pipesToClose->push_back(std::move(pipeToClose));
+        }
     }
 
-    resource.Destroy();
-
+    *removedResource = std::move(resourceIt->second);
     mResources.erase(resourceIt);
 }
 
+void VirtioGpuFrontend::unrefResource(uint32_t resourceId) {
+    std::optional<VirtioGpuResource> removed;
+    std::vector<std::shared_ptr<VirtioGpuPipe>> pipesToClose;
+    {
+        std::unique_lock<std::shared_mutex> lock(mStateMutex);
+        unrefResourceLocked(resourceId, &removed, &pipesToClose);
+    }
+    for (auto& pipe : pipesToClose) {
+        pipe->Close();
+    }
+    if (removed) {
+        removed->Destroy();
+    }
+}
+
 int VirtioGpuFrontend::attachIov(int resourceId, struct iovec* iov, int num_iovs) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     D("resource:%d numiovs: %d", resourceId, num_iovs);
 
     auto it = mResources.find(resourceId);
@@ -550,6 +618,7 @@ int VirtioGpuFrontend::attachIov(int resourceId, struct iovec* iov, int num_iovs
 }
 
 void VirtioGpuFrontend::detachIov(int resourceId) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     D("resource:%d", resourceId);
 
     auto it = mResources.find(resourceId);
@@ -579,6 +648,25 @@ std::optional<std::vector<struct iovec>> AsVecOption(struct iovec* iov, int iove
 
 int VirtioGpuFrontend::transferReadIov(int resId, uint64_t offset, stream_renderer_box* box,
                                        struct iovec* iov, int iovec_cnt) {
+    VirtioGpuResource::DirectPipeTransfer direct;
+    int fastStatus = 1;
+    {
+        std::shared_lock<std::shared_mutex> lock(mStateMutex);
+        auto it = mResources.find(resId);
+        if (it == mResources.end()) {
+            GFXSTREAM_ERROR("Failed to transfer: failed to find resource %d.", resId);
+            return EINVAL;
+        }
+        fastStatus = it->second.TryPrepareDirectPipeTransfer(box, iovec_cnt > 0, &direct);
+    }
+    if (fastStatus == 0) {
+        return direct.pipe->TransferFromHost(direct.ptr, direct.len);
+    }
+    if (fastStatus < 0) {
+        return fastStatus;
+    }
+
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     auto it = mResources.find(resId);
     if (it == mResources.end()) {
         GFXSTREAM_ERROR("Failed to transfer: failed to find resource %d.", resId);
@@ -590,6 +678,25 @@ int VirtioGpuFrontend::transferReadIov(int resId, uint64_t offset, stream_render
 
 int VirtioGpuFrontend::transferWriteIov(int resId, uint64_t offset, stream_renderer_box* box,
                                         struct iovec* iov, int iovec_cnt) {
+    VirtioGpuResource::DirectPipeTransfer direct;
+    int fastStatus = 1;
+    {
+        std::shared_lock<std::shared_mutex> lock(mStateMutex);
+        auto it = mResources.find(resId);
+        if (it == mResources.end()) {
+            GFXSTREAM_ERROR("Failed to transfer: failed to find resource %d.", resId);
+            return EINVAL;
+        }
+        fastStatus = it->second.TryPrepareDirectPipeTransfer(box, iovec_cnt > 0, &direct);
+    }
+    if (fastStatus == 0) {
+        return direct.pipe->TransferToHost(direct.ptr, direct.len);
+    }
+    if (fastStatus < 0) {
+        return fastStatus;
+    }
+
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     auto it = mResources.find(resId);
     if (it == mResources.end()) {
         GFXSTREAM_ERROR("Failed to transfer: failed to find resource %d.", resId);
@@ -741,6 +848,7 @@ void VirtioGpuFrontend::fillCaps(uint32_t set, void* caps) {
 }
 
 void VirtioGpuFrontend::attachResource(uint32_t contextId, uint32_t resourceId) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     D("ctxid: %u resid: %u", contextId, resourceId);
 
     auto contextIt = mContexts.find(contextId);
@@ -762,7 +870,8 @@ void VirtioGpuFrontend::attachResource(uint32_t contextId, uint32_t resourceId) 
     context.AttachResource(resource);
 }
 
-void VirtioGpuFrontend::detachResource(uint32_t contextId, uint32_t resourceId) {
+void VirtioGpuFrontend::detachResourceLocked(uint32_t contextId, uint32_t resourceId,
+                                             std::shared_ptr<VirtioGpuPipe>* pipeToClose) {
     D("ctxid: %u resid: %u", contextId, resourceId);
 
     auto contextIt = mContexts.find(contextId);
@@ -789,11 +898,26 @@ void VirtioGpuFrontend::detachResource(uint32_t contextId, uint32_t resourceId) 
             });
     }
 
-    context.DetachResource(resource);
+    auto closedPipe = context.DetachResource(resource);
+    if (pipeToClose && closedPipe) {
+        *pipeToClose = std::move(closedPipe);
+    }
+}
+
+void VirtioGpuFrontend::detachResource(uint32_t contextId, uint32_t resourceId) {
+    std::shared_ptr<VirtioGpuPipe> pipeToClose;
+    {
+        std::unique_lock<std::shared_mutex> lock(mStateMutex);
+        detachResourceLocked(contextId, resourceId, &pipeToClose);
+    }
+    if (pipeToClose) {
+        pipeToClose->Close();
+    }
 }
 
 int VirtioGpuFrontend::getResourceInfo(uint32_t resourceId,
                                        struct stream_renderer_resource_info* info) {
+    std::shared_lock<std::shared_mutex> lock(mStateMutex);
     D("resource: %u", resourceId);
 
     if (!info) {
@@ -811,6 +935,10 @@ int VirtioGpuFrontend::getResourceInfo(uint32_t resourceId,
 }
 
 void VirtioGpuFrontend::flushResource(uint32_t res_handle) {
+    std::shared_lock<std::shared_mutex> lock(mStateMutex);
+    if (!mVirtioGpuTimelines) {
+        return;
+    }
     auto taskId = mVirtioGpuTimelines->enqueueTask(VirtioGpuRingGlobal{});
     FrameBuffer::getFB()->postWithCallback(res_handle,
                                            [this, taskId](std::shared_future<void> waitForGpu) {
@@ -822,6 +950,7 @@ void VirtioGpuFrontend::flushResource(uint32_t res_handle) {
 int VirtioGpuFrontend::createBlob(uint32_t contextId, uint32_t resourceId,
                                   const struct stream_renderer_create_blob* createBlobArgs,
                                   const struct stream_renderer_handle* handle) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     auto contextIt = mContexts.find(contextId);
     if (contextIt == mContexts.end()) {
         GFXSTREAM_ERROR("failed to create blob resource %u: context %u missing.", resourceId,
@@ -847,6 +976,7 @@ int VirtioGpuFrontend::createBlob(uint32_t contextId, uint32_t resourceId,
 }
 
 int VirtioGpuFrontend::resourceMap(uint32_t resourceId, void** hvaOut, uint64_t* sizeOut) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     D("resource: %u", resourceId);
 
     if (mFeatures.ExternalBlob.enabled()) {
@@ -868,6 +998,7 @@ int VirtioGpuFrontend::resourceMap(uint32_t resourceId, void** hvaOut, uint64_t*
 }
 
 int VirtioGpuFrontend::resourceUnmap(uint32_t resourceId) {
+    std::shared_lock<std::shared_mutex> lock(mStateMutex);
     D("resource: %u", resourceId);
 
     auto it = mResources.find(resourceId);
@@ -898,6 +1029,7 @@ int VirtioGpuFrontend::platformDestroySharedEglContext(void* context) {
 }
 
 int VirtioGpuFrontend::resourceMapInfo(uint32_t resourceId, uint32_t* map_info) {
+    std::shared_lock<std::shared_mutex> lock(mStateMutex);
     D("resource: %u", resourceId);
 
     auto resourceIt = mResources.find(resourceId);
@@ -911,6 +1043,7 @@ int VirtioGpuFrontend::resourceMapInfo(uint32_t resourceId, uint32_t* map_info) 
 }
 
 int VirtioGpuFrontend::exportBlob(uint32_t resourceId, struct stream_renderer_handle* handle) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     D("resource: %u", resourceId);
 
     auto resourceIt = mResources.find(resourceId);
@@ -923,6 +1056,7 @@ int VirtioGpuFrontend::exportBlob(uint32_t resourceId, struct stream_renderer_ha
 }
 
 int VirtioGpuFrontend::exportFence(uint64_t fenceId, struct stream_renderer_handle* handle) {
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     auto syncIt = mSyncMap.find(fenceId);
     if (syncIt == mSyncMap.end()) {
         return -EINVAL;
@@ -951,6 +1085,7 @@ int VirtioGpuFrontend::exportFence(uint64_t fenceId, struct stream_renderer_hand
 
 int VirtioGpuFrontend::vulkanInfo(uint32_t resourceId,
                                   struct stream_renderer_vulkan_info* vulkanInfo) {
+    std::shared_lock<std::shared_mutex> lock(mStateMutex);
     auto resourceIt = mResources.find(resourceId);
     if (resourceIt == mResources.end()) {
         GFXSTREAM_ERROR("failed to get vulkan info: failed to find resource %d", resourceId);
@@ -961,32 +1096,47 @@ int VirtioGpuFrontend::vulkanInfo(uint32_t resourceId,
 }
 
 int VirtioGpuFrontend::destroyVirtioGpuObjects() {
+    std::vector<VirtioGpuResource> removedResources;
+    std::vector<VirtioGpuContext> removedContexts;
+    std::vector<std::shared_ptr<VirtioGpuPipe>> pipesToClose;
     {
+        std::unique_lock<std::shared_mutex> lock(mStateMutex);
         std::vector<VirtioGpuResourceId> resourceIds;
         resourceIds.reserve(mResources.size());
-        for (auto& [resourceId, resource] : mResources) {
-            const auto contextIds = resource.GetAttachedContexts();
-            for (const VirtioGpuContextId contextId : contextIds) {
-                detachResource(contextId, resourceId);
-            }
+        for (auto& [resourceId, _] : mResources) {
             resourceIds.push_back(resourceId);
         }
+        removedResources.reserve(resourceIds.size());
         for (const VirtioGpuResourceId resourceId : resourceIds) {
-            unrefResource(resourceId);
+            std::optional<VirtioGpuResource> removed;
+            unrefResourceLocked(resourceId, &removed, &pipesToClose);
+            if (removed) {
+                removedResources.push_back(std::move(*removed));
+            }
         }
         mResources.clear();
-    }
-    {
-        std::vector<VirtioGpuContextId> contextIds;
-        contextIds.reserve(mContexts.size());
-        for (const auto& [contextId, _] : mContexts) {
-            contextIds.push_back(contextId);
-        }
-        for (const VirtioGpuContextId contextId : contextIds) {
-            destroyContext(contextId);
+
+        removedContexts.reserve(mContexts.size());
+        for (auto& [_, context] : mContexts) {
+            if (auto pipe = context.GetHostPipe()) {
+                pipesToClose.push_back(std::move(pipe));
+            }
+            removedContexts.push_back(std::move(context));
         }
         mContexts.clear();
     }
+
+    for (auto& pipe : pipesToClose) {
+        pipe->Close();
+    }
+    for (auto& resource : removedResources) {
+        resource.Destroy();
+    }
+    removedResources.clear();
+    for (auto& context : removedContexts) {
+        context.Destroy(get_gfxstream_address_space_ops());
+    }
+    removedContexts.clear();
 
     if (auto* fb = FrameBuffer::getFB()) {
         fb->waitForAllPendingCleanups();
