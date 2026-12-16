@@ -63,6 +63,7 @@
 #include "gfxstream/strings.h"
 #include "render-utils/stream.h"
 #include "render_thread_info_vk.h"
+#include "spirv_struct_io_lower.h"
 #include "trivial_stream.h"
 #include "vk_android_native_buffer_operations.h"
 #include "vk_common_operations.h"
@@ -7169,8 +7170,32 @@ class VkDecoderGlobalState::Impl {
         auto device = unbox_VkDevice(boxed_device);
         auto deviceDispatch = dispatch_VkDevice(boxed_device);
 
+        bool isQualcommDevice = false;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (const auto* deviceInfo = gfxstream::base::find(mDeviceInfo, device)) {
+                if (const auto* physicalDeviceInfo =
+                        gfxstream::base::find(mPhysdevInfo, deviceInfo->physicalDevice)) {
+                    isQualcommDevice = physicalDeviceInfo->props.vendorID == kQualcommVendorId;
+                }
+            }
+        }
+
+        VkShaderModuleCreateInfo modifiedCreateInfo;
+        std::vector<uint32_t> loweredCode;
+        const VkShaderModuleCreateInfo* createInfoToUse = pCreateInfo;
+        if (isQualcommDevice && pCreateInfo && pCreateInfo->pCode &&
+            (pCreateInfo->codeSize % sizeof(uint32_t)) == 0 &&
+            LowerStructIoVariables(pCreateInfo->pCode, pCreateInfo->codeSize / sizeof(uint32_t),
+                                   &loweredCode)) {
+            modifiedCreateInfo = *pCreateInfo;
+            modifiedCreateInfo.codeSize = loweredCode.size() * sizeof(uint32_t);
+            modifiedCreateInfo.pCode = loweredCode.data();
+            createInfoToUse = &modifiedCreateInfo;
+        }
+
         VkResult result =
-            deviceDispatch->vkCreateShaderModule(device, pCreateInfo, nullptr, pShaderModule);
+            deviceDispatch->vkCreateShaderModule(device, createInfoToUse, nullptr, pShaderModule);
         if (result != VK_SUCCESS) {
             return result;
         }
@@ -7698,7 +7723,9 @@ class VkDecoderGlobalState::Impl {
         }
         vk->vkGetImageSubresourceLayout(device, targetImage, &subresource, pLayout);
 #ifdef __ANDROID__
-        if (pLayout && pLayout->rowPitch == 0) {
+        // A driver that defers the layout leaves it unresolved until bind (reporting rowPitch=0, or
+        // size=0 with a clamped pitch=1 in Turnip's fdl_pitch); answer with the AHB's stride.
+        if (pLayout && (pLayout->rowPitch == 0 || pLayout->size == 0)) {
             std::lock_guard<std::mutex> lock(mMutex);
             auto* dlInfo = gfxstream::base::find(mImageInfo, image);
             if (dlInfo && dlInfo->deferredLayout.rowPitch > 0) {
@@ -7755,7 +7782,8 @@ class VkDecoderGlobalState::Impl {
         }
         getImageSubresourceLayout2(vk, device, targetImage, &subresource, pLayout);
 #ifdef __ANDROID__
-        if (pLayout && pLayout->subresourceLayout.rowPitch == 0) {
+        if (pLayout &&
+            (pLayout->subresourceLayout.rowPitch == 0 || pLayout->subresourceLayout.size == 0)) {
             std::lock_guard<std::mutex> lock(mMutex);
             auto* dlInfo = gfxstream::base::find(mImageInfo, image);
             if (dlInfo && dlInfo->deferredLayout.rowPitch > 0) {
@@ -10499,8 +10527,78 @@ class VkDecoderGlobalState::Impl {
         return true;
     }
 
+    static VkPipelineStageFlags downgradePipelineStageFlags2(VkPipelineStageFlags2 stageMask2) {
+        if (stageMask2 == VK_PIPELINE_STAGE_2_NONE) {
+            return VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        }
+
+        // Core Vulkan 1.0 stage bits (bits 0..16) and legacy 1.x extension stage bits that share
+        // identical bit positions with VkPipelineStageFlagBits.
+        constexpr VkPipelineStageFlags2 kCoreAndLegacyStageBits =
+            VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT |
+            VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
+            VK_PIPELINE_STAGE_2_VERTEX_INPUT_BIT |
+            VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_TESSELLATION_CONTROL_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_TESSELLATION_EVALUATION_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_GEOMETRY_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+            VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT |
+            VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT |
+            VK_PIPELINE_STAGE_2_HOST_BIT |
+            VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
+            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT |
+            VK_PIPELINE_STAGE_2_COMMAND_PREPROCESS_BIT_NV |
+            VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT |
+            VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT |
+            VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
+            VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR |
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR |
+            VK_PIPELINE_STAGE_2_FRAGMENT_DENSITY_PROCESS_BIT_EXT |
+            VK_PIPELINE_STAGE_2_TRANSFORM_FEEDBACK_BIT_EXT |
+            VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+
+        VkPipelineStageFlags stage =
+            static_cast<VkPipelineStageFlags>(stageMask2 & kCoreAndLegacyStageBits);
+        VkPipelineStageFlags2 remaining = stageMask2 & ~kCoreAndLegacyStageBits;
+
+        constexpr VkPipelineStageFlags2 kTransfer2Bits =
+            VK_PIPELINE_STAGE_2_COPY_BIT |
+            VK_PIPELINE_STAGE_2_RESOLVE_BIT |
+            VK_PIPELINE_STAGE_2_BLIT_BIT |
+            VK_PIPELINE_STAGE_2_CLEAR_BIT;
+        if (remaining & kTransfer2Bits) {
+            stage |= VK_PIPELINE_STAGE_TRANSFER_BIT;
+            remaining &= ~kTransfer2Bits;
+        }
+
+        constexpr VkPipelineStageFlags2 kVertexInput2Bits =
+            VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT |
+            VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT;
+        if (remaining & kVertexInput2Bits) {
+            stage |= VK_PIPELINE_STAGE_VERTEX_INPUT_BIT;
+            remaining &= ~kVertexInput2Bits;
+        }
+
+        if (remaining & VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT) {
+            stage |= VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
+            remaining &= ~VK_PIPELINE_STAGE_2_PRE_RASTERIZATION_SHADERS_BIT;
+        }
+
+        if (remaining != 0) {
+            stage |= VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        }
+
+        return stage != 0 ? stage : VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    }
+
     VkResult dispatchVkQueueSubmit(VulkanDispatch* vk, VkQueue unboxed_queue, uint32_t submitCount,
-                                   const VkSubmitInfo* pSubmits, VkFence fence) {
+                                   const VkSubmitInfo* pSubmits, VkFence fence,
+                                   const std::vector<bool>* = nullptr) {
         VkResult res = vk->vkQueueSubmit(unboxed_queue, submitCount, pSubmits, fence);
         if (res != VK_SUCCESS) {
             GFXSTREAM_VERBOSE("vkQueueSubmit failed with %s [%d]", string_VkResult(res), res);
@@ -10528,12 +10626,80 @@ class VkDecoderGlobalState::Impl {
     }
 
     VkResult dispatchVkQueueSubmit(VulkanDispatch* vk, VkQueue unboxed_queue, uint32_t submitCount,
-                                   const VkSubmitInfo2* pSubmits, VkFence fence) {
+                                   const VkSubmitInfo2* pSubmits, VkFence fence,
+                                   const std::vector<bool>* submitHasTimeline = nullptr) {
         VkResult res = VK_SUCCESS;
         if (vk->vkQueueSubmit2) {
             res = vk->vkQueueSubmit2(unboxed_queue, submitCount, pSubmits, fence);
         } else if (vk->vkQueueSubmit2KHR) {
             res = vk->vkQueueSubmit2KHR(unboxed_queue, submitCount, pSubmits, fence);
+        } else if (vk->vkQueueSubmit) {
+            std::vector<VkSubmitInfo> legacySubmits(submitCount);
+            std::vector<VkTimelineSemaphoreSubmitInfo> timelineInfos(submitCount);
+            std::vector<std::vector<VkSemaphore>> waitSems(submitCount);
+            std::vector<std::vector<VkPipelineStageFlags>> waitStages(submitCount);
+            std::vector<std::vector<uint64_t>> waitValues(submitCount);
+            std::vector<std::vector<VkCommandBuffer>> cmdBufs(submitCount);
+            std::vector<std::vector<VkSemaphore>> signalSems(submitCount);
+            std::vector<std::vector<uint64_t>> signalValues(submitCount);
+            for (uint32_t i = 0; i < submitCount; ++i) {
+                const auto& s = pSubmits[i];
+                const bool useTrackedTimeline =
+                    submitHasTimeline && i < submitHasTimeline->size();
+                bool hasTimeline = useTrackedTimeline ? (*submitHasTimeline)[i] : false;
+                waitSems[i].reserve(s.waitSemaphoreInfoCount);
+                waitStages[i].reserve(s.waitSemaphoreInfoCount);
+                waitValues[i].reserve(s.waitSemaphoreInfoCount);
+                for (uint32_t j = 0; j < s.waitSemaphoreInfoCount; ++j) {
+                    waitSems[i].push_back(s.pWaitSemaphoreInfos[j].semaphore);
+                    waitStages[i].push_back(
+                        downgradePipelineStageFlags2(s.pWaitSemaphoreInfos[j].stageMask));
+                    waitValues[i].push_back(s.pWaitSemaphoreInfos[j].value);
+                    if (!useTrackedTimeline && s.pWaitSemaphoreInfos[j].value != 0) {
+                        hasTimeline = true;
+                    }
+                }
+                cmdBufs[i].reserve(s.commandBufferInfoCount);
+                for (uint32_t j = 0; j < s.commandBufferInfoCount; ++j) {
+                    cmdBufs[i].push_back(s.pCommandBufferInfos[j].commandBuffer);
+                }
+                signalSems[i].reserve(s.signalSemaphoreInfoCount);
+                signalValues[i].reserve(s.signalSemaphoreInfoCount);
+                for (uint32_t j = 0; j < s.signalSemaphoreInfoCount; ++j) {
+                    signalSems[i].push_back(s.pSignalSemaphoreInfos[j].semaphore);
+                    signalValues[i].push_back(s.pSignalSemaphoreInfos[j].value);
+                    if (!useTrackedTimeline && s.pSignalSemaphoreInfos[j].value != 0) {
+                        hasTimeline = true;
+                    }
+                }
+                const void* nextPtr = nullptr;
+                if (hasTimeline) {
+                    timelineInfos[i] = VkTimelineSemaphoreSubmitInfo{
+                        .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
+                        .pNext = nullptr,
+                        .waitSemaphoreValueCount = static_cast<uint32_t>(waitValues[i].size()),
+                        .pWaitSemaphoreValues =
+                            waitValues[i].empty() ? nullptr : waitValues[i].data(),
+                        .signalSemaphoreValueCount = static_cast<uint32_t>(signalValues[i].size()),
+                        .pSignalSemaphoreValues =
+                            signalValues[i].empty() ? nullptr : signalValues[i].data(),
+                    };
+                    nextPtr = &timelineInfos[i];
+                }
+                legacySubmits[i] = VkSubmitInfo{
+                    .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+                    .pNext = nextPtr,
+                    .waitSemaphoreCount = static_cast<uint32_t>(waitSems[i].size()),
+                    .pWaitSemaphores = waitSems[i].empty() ? nullptr : waitSems[i].data(),
+                    .pWaitDstStageMask = waitStages[i].empty() ? nullptr : waitStages[i].data(),
+                    .commandBufferCount = static_cast<uint32_t>(cmdBufs[i].size()),
+                    .pCommandBuffers = cmdBufs[i].empty() ? nullptr : cmdBufs[i].data(),
+                    .signalSemaphoreCount = static_cast<uint32_t>(signalSems[i].size()),
+                    .pSignalSemaphores = signalSems[i].empty() ? nullptr : signalSems[i].data(),
+                };
+            }
+            res = vk->vkQueueSubmit(unboxed_queue, submitCount,
+                                    legacySubmits.empty() ? nullptr : legacySubmits.data(), fence);
         } else {
             GFXSTREAM_FATAL("%s: function implementation cannot be found!", __func__);
         }
@@ -10633,6 +10799,7 @@ class VkDecoderGlobalState::Impl {
         std::shared_ptr<PhysicalQueuePendingOps> pendingOps;
         bool sharedQueue = false;
         DeviceOpTrackerPtr deviceOpTracker;
+        std::vector<bool> submitHasTimeline;
 
         {
             std::lock_guard<std::mutex> lock(mMutex);
@@ -10695,6 +10862,35 @@ class VkDecoderGlobalState::Impl {
                 }
             }
 
+            if constexpr (std::is_same_v<VkSubmitInfoType, VkSubmitInfo2>) {
+                if (!vk->vkQueueSubmit2 && !vk->vkQueueSubmit2KHR) {
+                    submitHasTimeline.resize(submitCount, false);
+                    for (uint32_t i = 0; i < submitCount; ++i) {
+                        const auto& s = pSubmits[i];
+                        bool hasTimeline = false;
+                        for (uint32_t j = 0; j < s.waitSemaphoreInfoCount && !hasTimeline; ++j) {
+                            const auto& info = s.pWaitSemaphoreInfos[j];
+                            if (const auto* semInfo =
+                                    gfxstream::base::find(mSemaphoreInfo, info.semaphore)) {
+                                hasTimeline = semInfo->isTimelineSemaphore;
+                            } else if (info.value != 0) {
+                                hasTimeline = true;
+                            }
+                        }
+                        for (uint32_t j = 0; j < s.signalSemaphoreInfoCount && !hasTimeline; ++j) {
+                            const auto& info = s.pSignalSemaphoreInfos[j];
+                            if (const auto* semInfo =
+                                    gfxstream::base::find(mSemaphoreInfo, info.semaphore)) {
+                                hasTimeline = semInfo->isTimelineSemaphore;
+                            } else if (info.value != 0) {
+                                hasTimeline = true;
+                            }
+                        }
+                        submitHasTimeline[i] = hasTimeline;
+                    }
+                }
+            }
+
             if (mRenderDocWithMultipleVkInstances && m_vkEmulation->supportsFrameBoundary()) {
                 // Check if this is a frame boundary submission, only the first submit call
                 // will be searched to initiate the frame delimiter on renderdoc capture
@@ -10738,7 +10934,9 @@ class VkDecoderGlobalState::Impl {
         {
             std::lock_guard<std::mutex> queueLock(*queueMutex);
             if (canDispatch) {
-                submitResult = dispatchVkQueueSubmit(vk, queue, submitCount, pSubmits, usedFence);
+                submitResult = dispatchVkQueueSubmit(
+                    vk, queue, submitCount, pSubmits, usedFence,
+                    submitHasTimeline.empty() ? nullptr : &submitHasTimeline);
             } else {
                 // Special handling of submissions where the signalling will be done later.
                 // (E.g. dEQP-VK.synchronization2.timeline_semaphore.wait_before_signal.*)
@@ -14212,7 +14410,7 @@ class VkDecoderGlobalState::Impl {
             case ExternalMemory::Mode::AndroidAHB: {
                 if (info && info->boundColorBuffer.has_value()) {
                     auto dupHandleOpt =
-                        m_vkEmulation->dupColorBufferExtMemoryHandle(*info->boundColorBuffer);
+                        m_vkEmulation->acquireColorBufferExtMemoryHandle(*info->boundColorBuffer);
                     if (!dupHandleOpt) {
                         return std::nullopt;
                     }
