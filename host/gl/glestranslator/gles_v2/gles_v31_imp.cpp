@@ -115,7 +115,22 @@ GL_APICALL void GL_APIENTRY glActiveShaderProgram(GLuint pipeline, GLuint progra
 EXTERN_PART GL_APICALL GLuint GL_APIENTRY glCreateShaderProgramv(GLenum type, GLsizei count, const char ** strings) {
     GET_CTX_V2_RET(0);
     RET_AND_SET_ERROR_IF_DISPATCHER_NOT_SUPPORT(glCreateShaderProgramv, 0);
-    GLuint glCreateShaderProgramvRET = ctx->dispatcher().glCreateShaderProgramv(type, count, strings);
+    GLuint glCreateShaderProgramvRET = 0;
+    if (isGles2Gles() && type == GL_FRAGMENT_SHADER && isHostRendererAdreno() && count > 0 &&
+        strings != nullptr) {
+        std::string combined;
+        for (GLsizei i = 0; i < count; ++i) {
+            if (strings[i]) combined.append(strings[i]);
+        }
+        if (gfxstream::host::gl::RewriteAdrenoFragmentStructInputs(combined)) {
+            const char* rewritten = combined.c_str();
+            glCreateShaderProgramvRET = ctx->dispatcher().glCreateShaderProgramv(type, 1, &rewritten);
+        } else {
+            glCreateShaderProgramvRET = ctx->dispatcher().glCreateShaderProgramv(type, count, strings);
+        }
+    } else {
+        glCreateShaderProgramvRET = ctx->dispatcher().glCreateShaderProgramv(type, count, strings);
+    }
 
     GLint sep = GL_FALSE;
     GLint linkstatus = GL_FALSE;
