@@ -136,6 +136,15 @@ const std::unordered_map<VirtioGpuResourceId, uint32_t>& VirtioGpuContext::AsgIn
     return mAddressSpaceHandles;
 }
 
+std::optional<uint32_t> VirtioGpuContext::FindAddressSpaceGraphicsHandle(
+    VirtioGpuResourceId resourceId) const {
+    auto asgIt = mAddressSpaceHandles.find(resourceId);
+    if (asgIt == mAddressSpaceHandles.end()) {
+        return std::nullopt;
+    }
+    return asgIt->second;
+}
+
 std::optional<uint32_t> VirtioGpuContext::TakeAddressSpaceGraphicsHandle(
     VirtioGpuResourceId resourceId) {
     auto asgIt = mAddressSpaceHandles.find(resourceId);
