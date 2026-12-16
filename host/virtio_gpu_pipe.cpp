@@ -25,7 +25,7 @@ namespace gfxstream {
 namespace host {
 
 /*static*/
-std::unique_ptr<VirtioGpuPipeImpl> VirtioGpuProcessPipe::Create(VirtioGpuContextId id) {
+std::shared_ptr<VirtioGpuPipeImpl> VirtioGpuProcessPipe::Create(VirtioGpuContextId id) {
     static std::atomic<uint64_t> sNextUniqueId{1};
     const uint64_t uniqueId = sNextUniqueId++;
     GFXSTREAM_DEBUG("Creating VirtioGpuProcessPipe:%" PRIu64, uniqueId);
@@ -36,7 +36,7 @@ std::unique_ptr<VirtioGpuPipeImpl> VirtioGpuProcessPipe::Create(VirtioGpuContext
     //
     // but virtio-gpu uses VirtioGpuContext to manage process resources.
 
-    return std::unique_ptr<VirtioGpuPipeImpl>(new VirtioGpuProcessPipe(uniqueId));
+    return std::shared_ptr<VirtioGpuPipeImpl>(new VirtioGpuProcessPipe(uniqueId));
 }
 
 VirtioGpuProcessPipe::VirtioGpuProcessPipe(uint64_t id) : mUniqueId(id) {}
@@ -52,6 +52,7 @@ VirtioGpuProcessPipe::~VirtioGpuProcessPipe() {
 }
 
 int VirtioGpuProcessPipe::TransferToHost(const char* data, size_t dataSize) {
+    std::lock_guard<std::mutex> lock(mMutex);
     if (mReceivedConfirmation) {
         GFXSTREAM_FATAL("Unexpected data sent to VirtioGpuProcessPipe:%" PRIu64, mUniqueId);
         return -EINVAL;
@@ -78,6 +79,7 @@ int VirtioGpuProcessPipe::TransferToHost(const char* data, size_t dataSize) {
 }
 
 int VirtioGpuProcessPipe::TransferFromHost(char* outRequestedData, size_t requestedDataSize) {
+    std::lock_guard<std::mutex> lock(mMutex);
     if (mSentUniqueId) {
         GFXSTREAM_FATAL("Unexpected data request from VirtioGpuProcessPipe:%" PRIu64, mUniqueId);
         return -EINVAL;
@@ -104,7 +106,7 @@ int VirtioGpuProcessPipe::TransferFromHost(char* outRequestedData, size_t reques
 }
 
 /*static*/
-std::unique_ptr<VirtioGpuPipeImpl> VirtioGpuRenderThreadPipe::Create(Renderer* renderer, VirtioGpuContextId id) {
+std::shared_ptr<VirtioGpuPipeImpl> VirtioGpuRenderThreadPipe::Create(Renderer* renderer, VirtioGpuContextId id) {
     GFXSTREAM_DEBUG("Creating RenderChannel for context:%" PRIu32, id);
 
     if (!renderer) {
@@ -118,7 +120,16 @@ std::unique_ptr<VirtioGpuPipeImpl> VirtioGpuRenderThreadPipe::Create(Renderer* r
         return nullptr;
     }
 
-    return std::unique_ptr<VirtioGpuPipeImpl>(
+    return CreateWithChannel(id, std::move(channel));
+}
+
+/*static*/
+std::shared_ptr<VirtioGpuPipeImpl> VirtioGpuRenderThreadPipe::CreateWithChannel(
+    VirtioGpuContextId id, RenderChannelPtr channel) {
+    if (!channel) {
+        return nullptr;
+    }
+    return std::shared_ptr<VirtioGpuPipeImpl>(
         new VirtioGpuRenderThreadPipe(id, std::move(channel)));
 }
 
@@ -127,6 +138,10 @@ VirtioGpuRenderThreadPipe::VirtioGpuRenderThreadPipe(VirtioGpuContextId id,
     : mId(id), mChannel(channel) {}
 
 VirtioGpuRenderThreadPipe::~VirtioGpuRenderThreadPipe() {
+    Close();
+}
+
+void VirtioGpuRenderThreadPipe::Close() {
     if (mChannel) {
         GFXSTREAM_DEBUG("Stopping RenderThread for context:%" PRIu32, mId);
         mChannel->stop();
@@ -134,22 +149,24 @@ VirtioGpuRenderThreadPipe::~VirtioGpuRenderThreadPipe() {
 }
 
 int VirtioGpuRenderThreadPipe::TransferToHost(const char* data, size_t dataSize) {
-    while (true) {
-        RenderChannel::Buffer channelBuffer;
-        channelBuffer.resize_noinit(dataSize);
-        std::memcpy(channelBuffer.data(), data, dataSize);
+    std::lock_guard<std::mutex> lock(mWriteMutex);
+    RenderChannel::Buffer channelBuffer;
+    channelBuffer.resize_noinit(dataSize);
+    std::memcpy(channelBuffer.data(), data, dataSize);
 
+    while (true) {
         RenderChannel::IoResult result = mChannel->tryWrite(std::move(channelBuffer));
         if (result == RenderChannel::IoResult::Ok) {
             return 0;
         }
 
         if (result == RenderChannel::IoResult::TryAgain) {
+            mChannel->waitUntilWritable();
             continue;
         }
 
         GFXSTREAM_ERROR("Failed to write data to RenderChannel.");
-        return -EINVAL;
+        return -EIO;
     }
 
     GFXSTREAM_FATAL("Unreachable?");
@@ -157,6 +174,7 @@ int VirtioGpuRenderThreadPipe::TransferToHost(const char* data, size_t dataSize)
 }
 
 int VirtioGpuRenderThreadPipe::TransferFromHost(char* outRequestedData, size_t requestedDataSize) {
+    std::lock_guard<std::mutex> lock(mReadMutex);
     size_t received = 0;
     while (received < requestedDataSize) {
         // Try to get some data from the RenderThread.
@@ -171,7 +189,7 @@ int VirtioGpuRenderThreadPipe::TransferFromHost(char* outRequestedData, size_t r
                 continue;
             } else if (result != RenderChannel::IoResult::Ok) {
                 GFXSTREAM_ERROR("Failed to read data from RenderChannel.");
-                return EIO;
+                return -EIO;
             }
         }
 
@@ -200,25 +218,53 @@ VirtioGpuPipe::VirtioGpuPipe(RendererPtr renderer, VirtioGpuContextId id)
     : mRenderer(renderer), mContextId(id) {}
 
 int VirtioGpuPipe::TransferToHost(const char* data, size_t dataSize) {
-    // The first data sent to the host is a string declaring the type of pipe requested.
-    if (mUnderlyingPipe == nullptr) {
-        CreateUnderlyingPipe(data, dataSize);
-        return 0;
+    std::shared_ptr<VirtioGpuPipeImpl> impl;
+    {
+        std::lock_guard<std::mutex> lock(mInitMutex);
+        if (mClosed) {
+            return -EIO;
+        }
+        // The first data sent to the host is a string declaring the type of pipe requested.
+        if (mUnderlyingPipe == nullptr) {
+            CreateUnderlyingPipeLocked(data, dataSize);
+            return mUnderlyingPipe ? 0 : -EIO;
+        }
+        impl = mUnderlyingPipe;
     }
 
-    return mUnderlyingPipe->TransferToHost(data, dataSize);
+    return impl->TransferToHost(data, dataSize);
 }
 
 int VirtioGpuPipe::TransferFromHost(char* outRequestedData, size_t outRequestedDataSize) {
-    if (mUnderlyingPipe == nullptr) {
-        GFXSTREAM_FATAL("No pipe available!!!");
-        return -1;
+    std::shared_ptr<VirtioGpuPipeImpl> impl;
+    {
+        std::lock_guard<std::mutex> lock(mInitMutex);
+        if (mClosed) {
+            return -EIO;
+        }
+        impl = mUnderlyingPipe;
+    }
+    if (impl == nullptr) {
+        GFXSTREAM_ERROR("No pipe available for context:%" PRIu32, mContextId);
+        return -EIO;
     }
 
-    return mUnderlyingPipe->TransferFromHost(outRequestedData, outRequestedDataSize);
+    return impl->TransferFromHost(outRequestedData, outRequestedDataSize);
 }
 
-void VirtioGpuPipe::CreateUnderlyingPipe(const char* data, size_t dataSize) {
+void VirtioGpuPipe::Close() {
+    std::shared_ptr<VirtioGpuPipeImpl> impl;
+    {
+        std::lock_guard<std::mutex> lock(mInitMutex);
+        mClosed = true;
+        impl = mUnderlyingPipe;
+    }
+    if (impl) {
+        impl->Close();
+    }
+}
+
+void VirtioGpuPipe::CreateUnderlyingPipeLocked(const char* data, size_t dataSize) {
     std::string pipeType(data, dataSize);
     if (!pipeType.empty() && pipeType.back() == '\0') {
         pipeType.resize(pipeType.size() - 1);

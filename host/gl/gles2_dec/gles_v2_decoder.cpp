@@ -17,7 +17,10 @@
 #include "gles_v2_decoder.h"
 #include "OpenGLESDispatch/GLESv2Dispatch.h"
 
+#include <atomic>
+#include <cstdint>
 #include <inttypes.h>
+#include <optional>
 #include <string>
 #include <string.h>
 #include <vector>
@@ -31,6 +34,7 @@
 #include "gfxstream/common/logging.h"
 #include "gfxstream/host/address_space_operations.h"
 #include "gfxstream/host/dma_device.h"
+#include "gfxstream/host/external_object_manager.h"
 #include "gfxstream/host/vm_operations.h"
 #include "gfxstream/synchronization/Lock.h"
 
@@ -187,6 +191,8 @@ int GLESv2Decoder::initGL(get_proc_func_t getProcFunc, void *getProcFuncData)
     glCompressedTexSubImage2DOffsetAEMU = s_glCompressedTexSubImage2DOffsetAEMU;
     glTexImage2DOffsetAEMU = s_glTexImage2DOffsetAEMU;
     glTexSubImage2DOffsetAEMU = s_glTexSubImage2DOffsetAEMU;
+    glTexImage2DSharedAEMU = s_glTexImage2DSharedAEMU;
+    glTexSubImage2DSharedAEMU = s_glTexSubImage2DSharedAEMU;
     glGetUniformIndicesAEMU = s_glGetUniformIndicesAEMU;
     glVertexAttribIPointerDataAEMU = s_glVertexAttribIPointerDataAEMU;
     glVertexAttribIPointerOffsetAEMU = s_glVertexAttribIPointerOffsetAEMU;
@@ -682,6 +688,255 @@ void GLESv2Decoder::s_glTexImage2DOffsetAEMU(void* self, GLenum target, GLint le
 void GLESv2Decoder::s_glTexSubImage2DOffsetAEMU(void* self, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width, GLsizei height, GLenum format, GLenum type, GLuint offset) {
     GLESv2Decoder *ctx = (GLESv2Decoder *)self;
 	ctx->glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type, SafePointerFromUInt(offset));
+}
+
+namespace {
+constexpr size_t kSharedStagingHeaderBytes = 4096;
+
+size_t sharedStagingPixelBytes(GLenum format, GLenum type) {
+    switch (type) {
+        case GL_UNSIGNED_SHORT_4_4_4_4:
+        case GL_UNSIGNED_SHORT_5_5_5_1:
+        case GL_UNSIGNED_SHORT_5_6_5:
+        case GL_UNSIGNED_SHORT_4_4_4_4_REV_EXT:
+        case GL_UNSIGNED_SHORT_1_5_5_5_REV_EXT:
+            return 2;
+        case GL_UNSIGNED_INT_10F_11F_11F_REV:
+        case GL_UNSIGNED_INT_5_9_9_9_REV:
+        case GL_UNSIGNED_INT_2_10_10_10_REV:
+        case GL_UNSIGNED_INT_24_8:
+            return 4;
+        case GL_FLOAT_32_UNSIGNED_INT_24_8_REV:
+            return 8;
+        default:
+            break;
+    }
+
+    size_t compBytes = 0;
+    switch (type) {
+        case GL_BYTE:
+        case GL_UNSIGNED_BYTE:
+            compBytes = 1;
+            break;
+        case GL_SHORT:
+        case GL_UNSIGNED_SHORT:
+        case GL_HALF_FLOAT:
+        case GL_HALF_FLOAT_OES:
+            compBytes = 2;
+            break;
+        case GL_INT:
+        case GL_UNSIGNED_INT:
+        case GL_FLOAT:
+            compBytes = 4;
+            break;
+        default:
+            return 0;
+    }
+
+    size_t components = 0;
+    switch (format) {
+        case GL_RED:
+        case GL_RED_INTEGER:
+        case GL_ALPHA:
+        case GL_LUMINANCE:
+        case GL_DEPTH_COMPONENT:
+        case GL_R8:
+        case GL_R8I:
+        case GL_R8UI:
+        case GL_R8_SNORM:
+        case GL_R16I:
+        case GL_R16UI:
+        case GL_R16F:
+        case GL_R32I:
+        case GL_R32UI:
+        case GL_R32F:
+        case GL_DEPTH_COMPONENT16:
+        case GL_DEPTH_COMPONENT24:
+        case GL_DEPTH_COMPONENT32_OES:
+        case GL_DEPTH_COMPONENT32F:
+        case GL_ALPHA8_EXT:
+        case GL_LUMINANCE8_EXT:
+        case GL_ALPHA16F_EXT:
+        case GL_LUMINANCE16F_EXT:
+        case GL_ALPHA32F_EXT:
+        case GL_LUMINANCE32F_EXT:
+            components = 1;
+            break;
+        case GL_RG:
+        case GL_RG_INTEGER:
+        case GL_LUMINANCE_ALPHA:
+        case GL_RG8:
+        case GL_RG8I:
+        case GL_RG8UI:
+        case GL_RG8_SNORM:
+        case GL_RG16I:
+        case GL_RG16UI:
+        case GL_RG16F:
+        case GL_RG32I:
+        case GL_RG32UI:
+        case GL_RG32F:
+        case GL_LUMINANCE8_ALPHA8_EXT:
+        case GL_LUMINANCE_ALPHA16F_EXT:
+        case GL_LUMINANCE_ALPHA32F_EXT:
+            components = 2;
+            break;
+        case GL_RGB:
+        case GL_RGB_INTEGER:
+        case GL_RGB8:
+        case GL_RGB8I:
+        case GL_RGB8UI:
+        case GL_RGB8_SNORM:
+        case GL_SRGB8:
+        case GL_RGB16I:
+        case GL_RGB16UI:
+        case GL_RGB16F:
+        case GL_RGB32I:
+        case GL_RGB32UI:
+        case GL_RGB32F:
+            components = 3;
+            break;
+        case GL_RGBA:
+        case GL_RGBA_INTEGER:
+        case GL_BGRA_EXT:
+        case GL_RGBA8:
+        case GL_RGBA8I:
+        case GL_RGBA8UI:
+        case GL_RGBA8_SNORM:
+        case GL_SRGB8_ALPHA8:
+        case GL_BGRA8_EXT:
+        case GL_RGBA16I:
+        case GL_RGBA16UI:
+        case GL_RGBA16F:
+        case GL_RGBA32I:
+        case GL_RGBA32UI:
+        case GL_RGBA32F:
+            components = 4;
+            break;
+        default:
+            return 0;
+    }
+
+    return compBytes * components;
+}
+
+std::optional<size_t> sharedStagingRequiredBytes(GLsizei width, GLsizei height, GLenum format,
+                                                 GLenum type) {
+    if (width < 0 || height < 0) {
+        return std::nullopt;
+    }
+    const size_t bpp = sharedStagingPixelBytes(format, type);
+    if (bpp == 0) {
+        return std::nullopt;
+    }
+    const size_t w = static_cast<size_t>(width);
+    const size_t h = static_cast<size_t>(height);
+    if (w > SIZE_MAX / bpp) {
+        return std::nullopt;
+    }
+    const size_t rowBytes = w * bpp;
+    if (h != 0 && rowBytes > SIZE_MAX / h) {
+        return std::nullopt;
+    }
+    return rowBytes * h;
+}
+
+template <typename UploadFn>
+void uploadFromSharedStaging(GLESv2Decoder* ctx, GLsizei width, GLsizei height, GLenum format,
+                             GLenum type, uint32_t resId, uint32_t dataOffset, uint32_t dataLen,
+                             GLint unpackAlignment, GLint unpackRowLength, GLint unpackSkipRows,
+                             GLint unpackSkipPixels, uint64_t seq, UploadFn&& uploadFn) {
+    const bool ok = gfxstream::host::ExternalObjectManager::get()->withStagingIov(
+        resId, [&](void* base, size_t size) {
+            auto* consumed = reinterpret_cast<std::atomic<uint64_t>*>(base);
+            GLint unpackPbo = 0;
+            if (ctx->glGetIntegerv) {
+                ctx->glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackPbo);
+            }
+            const auto requiredBytes = sharedStagingRequiredBytes(width, height, format, type);
+            if (unpackPbo != 0) {
+                GFXSTREAM_ERROR(
+                    "s_glTex*Image2DSharedAEMU: non-zero GL_PIXEL_UNPACK_BUFFER_BINDING (%d) "
+                    "for res=%u",
+                    unpackPbo, resId);
+            } else if (!requiredBytes || dataLen < *requiredBytes) {
+                GFXSTREAM_ERROR(
+                    "s_glTex*Image2DSharedAEMU: invalid/truncated staging data res=%u w=%d h=%d "
+                    "format=0x%x type=0x%x len=%u required=%zu",
+                    resId, width, height, format, type, dataLen, requiredBytes.value_or(0));
+            } else if (size >= kSharedStagingHeaderBytes &&
+                       dataOffset <= size - kSharedStagingHeaderBytes &&
+                       dataLen <= (size - kSharedStagingHeaderBytes) - dataOffset) {
+                if (unpackAlignment != 1) {
+                    ctx->glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+                }
+                if (unpackRowLength != 0) {
+                    ctx->glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+                }
+                if (unpackSkipRows != 0) {
+                    ctx->glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+                }
+                if (unpackSkipPixels != 0) {
+                    ctx->glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+                }
+
+                const void* hostPtr =
+                    static_cast<const uint8_t*>(base) + kSharedStagingHeaderBytes + dataOffset;
+                uploadFn(hostPtr);
+
+                if (unpackSkipPixels != 0) {
+                    ctx->glPixelStorei(GL_UNPACK_SKIP_PIXELS, unpackSkipPixels);
+                }
+                if (unpackSkipRows != 0) {
+                    ctx->glPixelStorei(GL_UNPACK_SKIP_ROWS, unpackSkipRows);
+                }
+                if (unpackRowLength != 0) {
+                    ctx->glPixelStorei(GL_UNPACK_ROW_LENGTH, unpackRowLength);
+                }
+                if (unpackAlignment != 1) {
+                    ctx->glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlignment);
+                }
+            } else {
+                GFXSTREAM_ERROR(
+                    "s_glTex*Image2DSharedAEMU: out-of-bounds slice res=%u offset=%u len=%u "
+                    "size=%zu",
+                    resId, dataOffset, dataLen, size);
+            }
+            if (size >= sizeof(uint64_t)) {
+                consumed->store(seq, std::memory_order_release);
+            }
+        });
+    if (!ok) {
+        GFXSTREAM_ERROR("s_glTex*Image2DSharedAEMU: unknown staging resource %u", resId);
+    }
+}
+}  // namespace
+
+void GLESv2Decoder::s_glTexImage2DSharedAEMU(
+    void* self, GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height,
+    GLint border, GLenum format, GLenum type, uint32_t resId, uint32_t dataOffset, uint32_t dataLen,
+    GLint unpackAlignment, GLint unpackRowLength, GLint unpackSkipRows, GLint unpackSkipPixels,
+    uint64_t seq) {
+    GLESv2Decoder* ctx = static_cast<GLESv2Decoder*>(self);
+    uploadFromSharedStaging(
+        ctx, width, height, format, type, resId, dataOffset, dataLen, unpackAlignment,
+        unpackRowLength, unpackSkipRows, unpackSkipPixels, seq, [&](const void* hostPtr) {
+            ctx->glTexImage2D(target, level, internalformat, width, height, border, format, type,
+                              hostPtr);
+        });
+}
+
+void GLESv2Decoder::s_glTexSubImage2DSharedAEMU(
+    void* self, GLenum target, GLint level, GLint xoffset, GLint yoffset, GLsizei width,
+    GLsizei height, GLenum format, GLenum type, uint32_t resId, uint32_t dataOffset,
+    uint32_t dataLen, GLint unpackAlignment, GLint unpackRowLength, GLint unpackSkipRows,
+    GLint unpackSkipPixels, uint64_t seq) {
+    GLESv2Decoder* ctx = static_cast<GLESv2Decoder*>(self);
+    uploadFromSharedStaging(
+        ctx, width, height, format, type, resId, dataOffset, dataLen, unpackAlignment,
+        unpackRowLength, unpackSkipRows, unpackSkipPixels, seq, [&](const void* hostPtr) {
+            ctx->glTexSubImage2D(target, level, xoffset, yoffset, width, height, format, type,
+                                 hostPtr);
+        });
 }
 
 static const char kNameDelimiter = ';';

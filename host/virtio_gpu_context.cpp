@@ -37,6 +37,10 @@ std::optional<VirtioGpuContext> VirtioGpuContext::Create(RendererPtr renderer,
 }
 
 int VirtioGpuContext::Destroy(const address_space_device_control_ops& asgOps) {
+    if (mHostPipe) {
+        mHostPipe->Close();
+    }
+
     for (const auto& [_, handle] : mAddressSpaceHandles) {
         // Note: this can hang as is but this has only been observed to
         // happen during shutdown. See b/329287602#comment8.
@@ -49,18 +53,27 @@ int VirtioGpuContext::Destroy(const address_space_device_control_ops& asgOps) {
 }
 
 void VirtioGpuContext::AttachResource(VirtioGpuResource& resource) {
-    // Associate the host pipe of the resource entry with the host pipe of
-    // the context entry.  That is, the last context to call attachResource
-    // wins if there is any conflict.
+    // Only bind mHostPipe to PIPE resources so non-pipe resources (ColorBuffers,
+    // Buffers) never retain or prematurely close the RenderChannel.
     resource.AttachToContext(mId);
-    resource.SetHostPipe(mHostPipe);
+    if (resource.ResourceType() == VirtioGpuResourceType::PIPE) {
+        resource.SetHostPipe(mId, mHostPipe);
+        mAttachedPipeResources.insert(resource.GetId());
+    }
 
     mAttachedResources.insert(resource.GetId());
 }
 
-void VirtioGpuContext::DetachResource(VirtioGpuResource& resource) {
-    mAttachedResources.erase(resource.GetId());
+std::shared_ptr<VirtioGpuPipe> VirtioGpuContext::DetachResource(VirtioGpuResource& resource) {
+    const VirtioGpuResourceId resId = resource.GetId();
+    mAttachedResources.erase(resId);
+    const bool wasPipe = mAttachedPipeResources.erase(resId) > 0;
+    const bool ownsPipe = resource.GetHostPipeContextId() == mId;
     resource.DetachFromContext(mId);
+    if (wasPipe && ownsPipe && mAttachedPipeResources.empty()) {
+        return mHostPipe;
+    }
+    return nullptr;
 }
 
 const std::unordered_set<VirtioGpuResourceId>& VirtioGpuContext::GetAttachedResources() const {

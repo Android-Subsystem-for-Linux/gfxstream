@@ -68,11 +68,7 @@ public:
 #endif
     gfxstream::SyncHelper* syncHelper() { return m_syncHelper.get(); }
 
-    void flush() {
-        if (m_stream) {
-            m_stream->flush();
-        }
-    }
+    void flush();
 
 #ifdef __clang__
 #pragma clang diagnostic push

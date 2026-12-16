@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include <memory>
+#include <mutex>
 
 #include "virtio_gpu.h"
 #include "render-utils/RenderChannel.h"
@@ -30,11 +31,12 @@ class VirtioGpuPipeImpl {
     virtual ~VirtioGpuPipeImpl() = default;
     virtual int TransferToHost(const char* data, size_t dataSize) = 0;
     virtual int TransferFromHost(char* outRequestedData, size_t outRequestedDataSize) = 0;
+    virtual void Close() {}
 };
 
 class VirtioGpuProcessPipe : public VirtioGpuPipeImpl {
    public:
-    static std::unique_ptr<VirtioGpuPipeImpl> Create(VirtioGpuContextId id);
+    static std::shared_ptr<VirtioGpuPipeImpl> Create(VirtioGpuContextId id);
     ~VirtioGpuProcessPipe();
 
     int TransferToHost(const char* data, size_t dataSize) override;
@@ -44,23 +46,29 @@ class VirtioGpuProcessPipe : public VirtioGpuPipeImpl {
     VirtioGpuProcessPipe(uint64_t id);
 
     const uint64_t mUniqueId;
+    std::mutex mMutex;
     bool mSentUniqueId = false;
     bool mReceivedConfirmation = false;
 };
 
 class VirtioGpuRenderThreadPipe : public VirtioGpuPipeImpl {
    public:
-    static std::unique_ptr<VirtioGpuPipeImpl> Create(Renderer* renderer, VirtioGpuContextId id);
+    static std::shared_ptr<VirtioGpuPipeImpl> Create(Renderer* renderer, VirtioGpuContextId id);
+    static std::shared_ptr<VirtioGpuPipeImpl> CreateWithChannel(VirtioGpuContextId id,
+                                                                RenderChannelPtr channel);
     ~VirtioGpuRenderThreadPipe();
 
     int TransferToHost(const char* data, size_t dataSize) override;
     int TransferFromHost(char* outRequestedData, size_t outRequestedDataSize) override;
+    void Close() override;
 
    private:
     VirtioGpuRenderThreadPipe(VirtioGpuContextId id, RenderChannelPtr channel);
 
     VirtioGpuContextId mId;
     RenderChannelPtr mChannel;
+    std::mutex mWriteMutex;
+    std::mutex mReadMutex;
     RenderChannel::Buffer mReadBuffer;
 };
 
@@ -70,13 +78,16 @@ class VirtioGpuPipe {
 
     int TransferToHost(const char* data, size_t dataSize);
     int TransferFromHost(char* outRequestedData, size_t outRequestedDataSize);
+    void Close();
 
    private:
-    void CreateUnderlyingPipe(const char* data, size_t dataSize);
+    void CreateUnderlyingPipeLocked(const char* data, size_t dataSize);
 
     RendererPtr mRenderer;
     const VirtioGpuContextId mContextId;
-    std::unique_ptr<VirtioGpuPipeImpl> mUnderlyingPipe;
+    std::mutex mInitMutex;
+    bool mClosed = false;
+    std::shared_ptr<VirtioGpuPipeImpl> mUnderlyingPipe;
 };
 
 }  // namespace host

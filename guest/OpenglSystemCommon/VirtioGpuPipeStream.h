@@ -17,6 +17,7 @@
 #pragma once
 
 #include "HostConnection.h"
+#include "PipeWriteCoalescer.h"
 #include "VirtGpu.h"
 #include "gfxstream/guest/IOStream.h"
 
@@ -45,12 +46,19 @@ class VirtioGpuPipeStream : public gfxstream::guest::IOStream {
     bool valid();
     int getRendernodeFd();
     int recv(void *buf, size_t len);
+    bool acquireSharedStaging(uint32_t* outResId, uint8_t** outBase, size_t* outDataSize);
+    static bool acquireSharedStagingCallback(void* opaque, uint32_t* outResId, uint8_t** outBase,
+                                             size_t* outDataSize);
+    int flushHost();
+    static int flushHostCallback(void* opaque);
 
     virtual int writeFully(const void *buf, size_t len);
 
 private:
     // sync. Also resets the write position.
     void wait();
+    // push staged bytes in [m_flushedPos, m_stagedPos) to host.
+    int flushStaged();
 
     // transfer to/from host ops
     ssize_t transferToHost(const void* buffer, size_t len);
@@ -62,9 +70,15 @@ private:
     VirtGpuResourceMappingPtr m_resourceMapping;
     unsigned char* m_virtio_mapped; // user mapping of bo
 
+    VirtGpuResourcePtr m_stagingResource;
+    VirtGpuResourceMappingPtr m_stagingMapping;
+    uint8_t* m_stagingBase = nullptr;
+    uint32_t m_stagingResId = 0;
+    size_t m_stagingDataSize = 0;
+
     // intermediate buffer
     size_t m_bufsize;
     unsigned char *m_buf;
 
-    size_t m_writtenPos;
+    gfxstream::guest::PipeWriteCoalescer m_coalescer;
 };

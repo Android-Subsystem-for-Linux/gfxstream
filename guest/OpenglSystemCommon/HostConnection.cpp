@@ -47,6 +47,7 @@ public:
     void setDrawCallFlushInterval(uint32_t) { }
     void setHasAsyncUnmapBuffer(int) { }
     void setHasSyncBufferData(int) { }
+    void setHostFlushCallback(int (*)(void*), void*) { }
 };
 #else
 #include "GLEncoder.h"
@@ -141,6 +142,17 @@ HostConnection::~HostConnection()
 
     if (m_stream) {
         m_stream->decRef();
+    }
+}
+
+void HostConnection::flush() {
+    if (!m_stream) {
+        return;
+    }
+    if (m_connectionType == HOST_CONNECTION_VIRTIO_GPU_PIPE) {
+        static_cast<VirtioGpuPipeStream*>(m_stream)->flushHost();
+    } else {
+        m_stream->flush();
     }
 }
 
@@ -314,6 +326,14 @@ GL2Encoder *HostConnection::gl2Encoder()
             getDrawCallFlushIntervalFromProperty());
         m_gl2Enc->setHasAsyncUnmapBuffer(m_rcEnc->hasAsyncUnmapBuffer());
         m_gl2Enc->setHasSyncBufferData(m_rcEnc->hasSyncBufferData());
+        if (m_connectionType == HOST_CONNECTION_VIRTIO_GPU_PIPE && m_stream) {
+            auto* pipeStream = static_cast<VirtioGpuPipeStream*>(m_stream);
+            m_gl2Enc->setSharedStagingProvider(GL2Encoder::SharedStagingProvider{
+                .acquire = &VirtioGpuPipeStream::acquireSharedStagingCallback,
+                .opaque = pipeStream,
+            });
+            m_gl2Enc->setHostFlushCallback(&VirtioGpuPipeStream::flushHostCallback, pipeStream);
+        }
     }
     return m_gl2Enc.get();
 }

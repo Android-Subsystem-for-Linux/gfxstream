@@ -29907,6 +29907,94 @@ size_t gles2_decoder_context_t::decode(void *buf, size_t len, IOStream *stream, 
 			gfxstream::base::endTrace();
 			break;
 		}
+		case OP_glTexImage2DSharedAEMU: {
+			gfxstream::base::beginTrace("glTexImage2DSharedAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 68) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexImage2DSharedAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexImage2DSharedAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_level = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_internalformat = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLsizei var_width = Unpack<GLsizei,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLsizei var_height = Unpack<GLsizei,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_border = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLenum var_format = Unpack<GLenum,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint32_t var_resId = Unpack<uint32_t,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint32_t var_dataOffset = Unpack<uint32_t,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint32_t var_dataLen = Unpack<uint32_t,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackAlignment = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackRowLength = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackSkipRows = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackSkipPixels = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint64_t var_seq = Unpack<uint64_t,uint64_t>(ptr + curOffset); curOffset += 8;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexImage2DSharedAEMU truncated checksum (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glTexImage2DSharedAEMU");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glTexImage2DSharedAEMU: GL checksumCalculator failure\n");
+			}
+			this->glTexImage2DSharedAEMU(this, var_target, var_level, var_internalformat, var_width, var_height, var_border, var_format, var_type, var_resId, var_dataOffset, var_dataLen, var_unpackAlignment, var_unpackRowLength, var_unpackSkipRows, var_unpackSkipPixels, var_seq);
+			SET_LASTCALL("glTexImage2DSharedAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glTexSubImage2DSharedAEMU: {
+			gfxstream::base::beginTrace("glTexSubImage2DSharedAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 68) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexSubImage2DSharedAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexSubImage2DSharedAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_level = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_xoffset = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_yoffset = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLsizei var_width = Unpack<GLsizei,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLsizei var_height = Unpack<GLsizei,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLenum var_format = Unpack<GLenum,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint32_t var_resId = Unpack<uint32_t,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint32_t var_dataOffset = Unpack<uint32_t,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint32_t var_dataLen = Unpack<uint32_t,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackAlignment = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackRowLength = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackSkipRows = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			GLint var_unpackSkipPixels = Unpack<GLint,uint32_t>(ptr + curOffset); curOffset += 4;
+			uint64_t var_seq = Unpack<uint64_t,uint64_t>(ptr + curOffset); curOffset += 8;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexSubImage2DSharedAEMU truncated checksum (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glTexSubImage2DSharedAEMU");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glTexSubImage2DSharedAEMU: GL checksumCalculator failure\n");
+			}
+			this->glTexSubImage2DSharedAEMU(this, var_target, var_level, var_xoffset, var_yoffset, var_width, var_height, var_format, var_type, var_resId, var_dataOffset, var_dataLen, var_unpackAlignment, var_unpackRowLength, var_unpackSkipRows, var_unpackSkipPixels, var_seq);
+			SET_LASTCALL("glTexSubImage2DSharedAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
 		default:
 			return ptr - (unsigned char*)buf;
 		} //switch

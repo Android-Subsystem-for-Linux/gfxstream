@@ -18,6 +18,7 @@
 
 #include <memory>
 #include <optional>
+#include <shared_mutex>
 #include <unordered_set>
 
 #include "gfxstream/host/external_object_manager.h"
@@ -55,7 +56,7 @@ class VirtioGpuResource {
 
     static std::optional<VirtioGpuResource> Create(
         const struct stream_renderer_resource_create_args* args, struct iovec* iov,
-        uint32_t num_iovs);
+        uint32_t num_iovs, bool allowGlOnlyRgbaAhb = false);
 
     static std::optional<VirtioGpuResource> Create(
         const gfxstream::host::FeatureSet& features, uint32_t pageSize, uint32_t contextId,
@@ -73,6 +74,33 @@ class VirtioGpuResource {
                      const stream_renderer_import_data* import_data);
 
     VirtioGpuResourceId GetId() const { return mId; }
+    VirtioGpuResourceType ResourceType() const { return mResourceType; }
+
+    // Per-resource iovec state allowing PIPE transfers to run outside
+    // VirtioGpuFrontend::mStateMutex while AttachIov/DetachIov/Destroy drain
+    // in-flight transfers via unique_lock before guest backing can be unmapped.
+    struct IovState {
+        std::shared_mutex mutex;
+        std::vector<struct iovec> iovs;
+    };
+
+    struct PipeTransferContext {
+        std::shared_ptr<VirtioGpuPipe> pipe;
+        std::shared_ptr<IovState> iovState;
+    };
+
+    std::shared_ptr<IovState> GetIovState() const { return mIovState; }
+
+    bool TryGetPipeTransferContext(PipeTransferContext* out) const;
+
+    static int ExecutePipeTransfer(const PipeTransferContext& ctx, bool isWrite,
+                                   const stream_renderer_box* box,
+                                   const std::optional<std::vector<struct iovec>>& callerIovs);
+
+    static void AttachPipeIov(VirtioGpuResourceId resId, const std::shared_ptr<IovState>& iovState,
+                              struct iovec* iov, uint32_t num_iovs);
+
+    static void DetachPipeIov(VirtioGpuResourceId resId, const std::shared_ptr<IovState>& iovState);
 
     void AttachIov(struct iovec* iov, uint32_t num_iovs);
     void DetachIov();
@@ -89,7 +117,11 @@ class VirtioGpuResource {
 
     int GetCaching(uint32_t* outHvaCaching) const;
 
-    void SetHostPipe(std::shared_ptr<VirtioGpuPipe> pipe) { mHostPipe = pipe; }
+    void SetHostPipe(VirtioGpuContextId contextId, std::shared_ptr<VirtioGpuPipe> pipe) {
+        mHostPipeContextId = contextId;
+        mHostPipe = std::move(pipe);
+    }
+    std::optional<VirtioGpuContextId> GetHostPipeContextId() const { return mHostPipeContextId; }
 
     // Corresponds to Virtio GPU "TransferFromHost" commands and VMM requests to
     // copy into display buffers.
@@ -148,9 +180,10 @@ class VirtioGpuResource {
     VirtioGpuResourceType mResourceType = VirtioGpuResourceType::UNKNOWN;
     std::optional<struct stream_renderer_resource_create_args> mCreateArgs;
     std::optional<struct stream_renderer_create_blob> mCreateBlobArgs;
-    std::vector<struct iovec> mIovs;
+    std::shared_ptr<IovState> mIovState = std::make_shared<IovState>();
     std::vector<char> mLinear;
     std::shared_ptr<VirtioGpuPipe> mHostPipe; // Snapshot/restore handled by context
+    std::optional<VirtioGpuContextId> mHostPipeContextId;
     std::optional<VirtioGpuContextId> mLatestAttachedContext;
     std::unordered_set<VirtioGpuContextId> mAttachedToContexts;
 

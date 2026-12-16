@@ -51,11 +51,15 @@ class VirtioGpuContext {
     int Destroy(const address_space_device_control_ops& asgOps);
 
     void AttachResource(VirtioGpuResource& resource);
-    void DetachResource(VirtioGpuResource& resource);
+    // Detaches `resource` from this context. Returns this context's host pipe
+    // when detaching the last attached PIPE resource so the caller can Close()
+    // it after releasing frontend state locks.
+    std::shared_ptr<VirtioGpuPipe> DetachResource(VirtioGpuResource& resource);
 
     const std::unordered_set<VirtioGpuResourceId>& GetAttachedResources() const;
 
     void SetHostPipe(std::shared_ptr<VirtioGpuPipe> pipe);
+    std::shared_ptr<VirtioGpuPipe> GetHostPipe() const { return mHostPipe; }
 
     int AcquireSync(uint64_t syncId);
     std::optional<SyncDescriptorInfo> TakeSync();
@@ -87,6 +91,7 @@ class VirtioGpuContext {
     uint32_t mCapsetId;
     std::shared_ptr<VirtioGpuPipe> mHostPipe;
     std::unordered_set<VirtioGpuResourceId> mAttachedResources;
+    std::unordered_set<VirtioGpuResourceId> mAttachedPipeResources;
     std::unordered_map<VirtioGpuResourceId, uint32_t> mAddressSpaceHandles;
     std::unordered_map<uint32_t, struct stream_renderer_resource_create_args> mPendingBlobs;
     std::optional<SyncDescriptorInfo> mLatestSync;
