@@ -310,6 +310,31 @@ cc_test(
 )
 
 cc_test(
+    name = "ring_stream_sync_test",
+    size = "small",
+    srcs = [
+        "ring_stream.cpp",
+        "ring_stream.h",
+        "ring_stream_sync_test.cpp",
+    ],
+    copts = GFXSTREAM_HOST_COPTS,
+    linkopts = GFXSTREAM_HOST_LINKOPTS,
+    local_defines = GFXSTREAM_HOST_DEFINES,
+    target_compatible_with = ["@platforms//os:linux"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":gfxstream_backend_headers",
+        "//common/base:gfxstream_common_base",
+        "//common/logging:gfxstream_common_logging",
+        "//host/address_space:gfxstream_host_address_space",
+        "//host/common:gfxstream_host_common",
+        "//host/iostream:gfxstream_host_iostream",
+        "@com_google_googletest//:gtest",
+        "@com_google_googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "gfxstream_ring_stream_tests",
     srcs = [
         "ring_stream_unittest.cpp",

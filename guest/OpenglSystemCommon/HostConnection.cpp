@@ -100,18 +100,28 @@ static HostConnectionType getConnectionTypeFromProperty(enum VirtGpuCapset capse
         return HOST_CONNECTION_QEMU_PIPE;
     }
 
-    if (transport == "virtio-gpu-asg" || transport == "virtio-gpu-pipe") {
-        std::string egl;
+    if (transport == "virtio-gpu-asg") {
 #if defined(__ANDROID__)
-        egl = android::base::GetProperty("ro.hardware.egl", "");
-#endif
+        std::string egl = android::base::GetProperty("ro.hardware.egl", "");
         // ANGLE doesn't work well without ASG, particularly if HostComposer uses a pipe
         // transport and VK uses ASG.
         if (capset == kCapsetGfxStreamVulkan || egl == "angle") {
             return HOST_CONNECTION_VIRTIO_GPU_ADDRESS_SPACE;
-        } else {
-            return HOST_CONNECTION_VIRTIO_GPU_PIPE;
         }
+        return HOST_CONNECTION_VIRTIO_GPU_PIPE;
+#else
+        return HOST_CONNECTION_VIRTIO_GPU_ADDRESS_SPACE;
+#endif
+    }
+
+    if (transport == "virtio-gpu-pipe") {
+#if defined(__ANDROID__)
+        std::string egl = android::base::GetProperty("ro.hardware.egl", "");
+        if (capset == kCapsetGfxStreamVulkan || egl == "angle") {
+            return HOST_CONNECTION_VIRTIO_GPU_ADDRESS_SPACE;
+        }
+#endif
+        return HOST_CONNECTION_VIRTIO_GPU_PIPE;
     }
 
     return HOST_CONNECTION_QEMU_PIPE;
@@ -202,11 +212,15 @@ std::unique_ptr<HostConnection> HostConnection::connect(enum VirtGpuCapset capse
             break;
         }
         case HOST_CONNECTION_VIRTIO_GPU_ADDRESS_SPACE: {
-            // Use kCapsetGfxStreamVulkan for now, Ranchu HWC needs to be modified to pass in
-            // right capset.
-            auto device = VirtGpuDevice::getInstance(kCapsetGfxStreamVulkan);
+            const enum VirtGpuCapset resolvedCapset =
+                (capset == kCapsetNone) ? kCapsetGfxStreamGles : capset;
+            auto device = VirtGpuDevice::getInstance(resolvedCapset);
+            if (!device) {
+                GFXSTREAM_ERROR("Failed to get VirtGpuDevice for capset %u.", resolvedCapset);
+                return nullptr;
+            }
             auto deviceHandle = device->getDeviceHandle();
-            auto stream = createVirtioGpuAddressSpaceStream(kCapsetGfxStreamVulkan);
+            auto stream = createVirtioGpuAddressSpaceStream(resolvedCapset);
             if (!stream) {
                 GFXSTREAM_ERROR("Failed to create virtgpu AddressSpaceStream.");
                 return nullptr;
