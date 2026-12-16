@@ -183,6 +183,10 @@ public:
                                              unsigned int* width,
                                              unsigned int* height) = 0;
 
+    virtual bool supportsNoConfigContext() { return false; }
+
+    virtual bool supportsIsolatedShareGroups() { return false; }
+
     virtual std::shared_ptr<Context> createContext(
             EGLint profileMask,
             const PixelFormat* pixelFormat,
@@ -204,6 +208,32 @@ public:
             EGLDisplay,
             EGLImage) { return EGL_FALSE; }
 
+    virtual EGLSyncKHR createSyncKHR(
+            EGLDisplay,
+            EGLenum,
+            const EGLint*) { return EGL_NO_SYNC_KHR; }
+
+    virtual EGLBoolean destroySyncKHR(
+            EGLDisplay,
+            EGLSyncKHR) { return EGL_FALSE; }
+
+    virtual EGLint clientWaitSyncKHR(
+            EGLDisplay,
+            EGLSyncKHR,
+            EGLint,
+            EGLTimeKHR) { return EGL_FALSE; }
+
+    virtual EGLint waitSyncKHR(
+            EGLDisplay,
+            EGLSyncKHR,
+            EGLint) { return EGL_FALSE; }
+
+    virtual EGLBoolean getSyncAttribKHR(
+            EGLDisplay,
+            EGLSyncKHR,
+            EGLint,
+            EGLint*) { return EGL_FALSE; }
+
     virtual EGLDisplay getNative() { return (EGLDisplay)0; }
 
     virtual bool releasePbuffer(Surface* pb) = 0;
@@ -220,6 +250,8 @@ public:
     virtual void swapBuffers(Surface* srfc) = 0;
 
     virtual EGLBoolean releaseThread() { return EGL_TRUE; }
+
+    virtual EGLint getError() const { return EGL_SUCCESS; }
 
     DISALLOW_COPY_AND_ASSIGN(Display);
 };

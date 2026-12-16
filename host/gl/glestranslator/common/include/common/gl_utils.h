@@ -27,6 +27,9 @@
 void setGles2Gles(bool isGles2gles);
 bool isGles2Gles();
 
+void setHostRendererIsAdreno(bool isAdreno);
+bool isHostRendererAdreno();
+
 // is/setCoreProfile sets the global variable for
 // when core profile is in use.
 void setCoreProfile(bool isCore);

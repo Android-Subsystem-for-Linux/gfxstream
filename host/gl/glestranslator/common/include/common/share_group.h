@@ -26,6 +26,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <memory>
+#include <vector>
 
 enum LoadShaderOrProgram {
     LOAD_SHADER,
@@ -117,6 +118,20 @@ public:
     // postLoadRestore() restores resources on hardware GPU
     void postLoadRestore();
     bool needRestore();
+
+    // Deferred deletion queue for surfaceless pbuffer backing RBOs owned by
+    // this share group. Drained only when a context in this share group is
+    // current (eglMakeCurrent or ~EglContext).
+    void queueDeferredRboDelete(GLuint colorRbo, GLuint depthRbo);
+    std::vector<GLuint> takeDeferredRboDeletes();
+
+    // Per-share-group GLES 3.0 sync object table (maps guest GLsync handle to
+    // host GLsync handle). Prevents cross-share-group handle collisions when
+    // each guest share group owns an isolated host native EGL share group.
+    void* createGuestSync(void* hostSync);
+    void* lookupGuestSync(void* guestSync, bool* found);
+    void* removeGuestSync(void* guestSync, bool* found);
+    bool isGuestSync(void* guestSync);
 private:
     explicit ShareGroup(GlobalNameSpace *globalNameSpace,
                         uint64_t sharedGroupID,
@@ -154,6 +169,13 @@ private:
     uint64_t m_sharedGroupID;
     enum {PreSaved, Saved, Empty} m_saveStage = Empty;
     bool m_needLoadRestore = false;
+
+    gfxstream::base::Lock m_deferredRboLock;
+    std::vector<GLuint> m_deferredRboDeletes;
+
+    gfxstream::base::Lock m_syncLock;
+    std::unordered_map<void*, void*> m_guestSyncs;
+    uint32_t m_nextGuestSyncId = 1;
 };
 
 typedef std::shared_ptr<ShareGroup> ShareGroupPtr;
@@ -214,8 +236,13 @@ public:
     //                       new context needs to share with.
     //
     void *getGlobalContext();
+    void *getContextForShareGroup(uint64_t shareGroupId);
     void preSave();
 private:
+    ShareGroupPtr createShareGroupLocked(void *p_groupName, uint64_t sharedGroupID,
+        gfxstream::Stream* stream, const ObjectData::loadObject_t& loadObject);
+    ShareGroupPtr attachShareGroupLocked(void *p_groupName, void *p_existingGroupName);
+
     // TODO: refactor share group map so that it is indexed by share group ID
     ShareGroupsMap m_groups;
     gfxstream::base::Lock m_lock;

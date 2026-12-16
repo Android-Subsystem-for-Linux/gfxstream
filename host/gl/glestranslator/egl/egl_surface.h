@@ -29,6 +29,7 @@ class EglSurface;
 typedef std::shared_ptr<EglSurface> SurfacePtr;
 
 class EglDisplay;
+class ShareGroup;
 
 class EglSurface {
 public:
@@ -59,6 +60,7 @@ public:
     // Shared backing GL renderbuffer
     GLuint glRboColor = 0;
     GLuint glRboDepth = 0;
+    std::weak_ptr<ShareGroup> glRboShareGroup;
 
 private:
     // Atomic: eglCreatePbufferSurface() constructs surfaces before it takes
