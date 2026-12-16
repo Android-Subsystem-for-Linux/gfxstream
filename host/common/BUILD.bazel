@@ -7,6 +7,20 @@ package(
 )
 
 cc_library(
+    name = "gfxstream_host_common_headers",
+    hdrs = glob(["include/**/*.h"]),
+    copts = GFXSTREAM_HOST_COPTS,
+    includes = ["include"],
+    local_defines = GFXSTREAM_HOST_DEFINES,
+    deps = [
+        "//common/base:gfxstream_common_base_headers",
+        "//common/logging:gfxstream_common_logging",
+        "//host:gfxstream_backend_headers",
+        "//third_party/drm:gfxstream_drm_headers",
+    ],
+)
+
+cc_library(
     name = "gfxstream_host_common",
     srcs = [
         "address_space_operations.cpp",

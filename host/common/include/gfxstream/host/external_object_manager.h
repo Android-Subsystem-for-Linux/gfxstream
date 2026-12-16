@@ -129,11 +129,24 @@ struct BlobDescriptorInfo {
 
 using SyncDescriptorInfo = GenericDescriptorInfo;
 
+struct ExternalAhbInfo {
+    void* ahb = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t drmFourcc = 0;
+    int acquireFenceFd = -1;
+};
+
+using ExternalAhbResolver = bool (*)(void* opaque, uint32_t handle, ExternalAhbInfo* out);
+
 class ExternalObjectManager {
    public:
     ExternalObjectManager() = default;
 
     static ExternalObjectManager* get();
+
+    void setExternalAhbResolver(ExternalAhbResolver resolver, void* opaque);
+    bool resolveExternalAhb(uint32_t handle, ExternalAhbInfo* out);
 
     void addMapping(uint32_t ctx_id, uint64_t blobId, void* addr, uint32_t caching);
     std::optional<HostMemInfo> removeMapping(uint32_t ctx_id, uint64_t blobId);
@@ -169,6 +182,9 @@ class ExternalObjectManager {
         mBlobDescriptorInfos GUARDED_BY(mMutex);
     std::unordered_map<std::pair<uint32_t, uint64_t>, SyncDescriptorInfo, pair_hash>
         mSyncDescriptorInfos GUARDED_BY(mMutex);
+
+    ExternalAhbResolver mExternalAhbResolver GUARDED_BY(mMutex) = nullptr;
+    void* mExternalAhbResolverOpaque GUARDED_BY(mMutex) = nullptr;
 
     DISALLOW_COPY_ASSIGN_AND_MOVE(ExternalObjectManager);
 };

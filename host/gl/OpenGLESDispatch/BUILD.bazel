@@ -55,7 +55,7 @@ cc_library(
         "include/OpenGLESDispatch/RenderEGL_static_translator_namespaced_header.h",
     ],
     deps = [
-        "//host/common:gfxstream_host_common",
+        "//host/common:gfxstream_host_common_headers",
         "//third_party/opengl:gfxstream_gles2_headers",
         "//third_party/opengl:gfxstream_gles3_headers",
         "//third_party/opengl:gfxstream_gles_headers",
