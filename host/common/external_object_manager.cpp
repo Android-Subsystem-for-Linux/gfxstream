@@ -111,5 +111,28 @@ std::optional<SyncDescriptorInfo> ExternalObjectManager::removeSyncDescriptorInf
     return std::nullopt;
 }
 
+void ExternalObjectManager::setExternalAhbResolver(ExternalAhbResolver resolver, void* opaque) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mExternalAhbResolver = resolver;
+    mExternalAhbResolverOpaque = opaque;
+}
+
+bool ExternalObjectManager::resolveExternalAhb(uint32_t handle, ExternalAhbInfo* out) {
+    if (!out) {
+        return false;
+    }
+    ExternalAhbResolver resolver = nullptr;
+    void* opaque = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        resolver = mExternalAhbResolver;
+        opaque = mExternalAhbResolverOpaque;
+    }
+    if (!resolver) {
+        return false;
+    }
+    return resolver(opaque, handle, out);
+}
+
 }  // namespace host
 }  // namespace gfxstream
