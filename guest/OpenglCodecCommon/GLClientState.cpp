@@ -295,7 +295,7 @@ void GLClientState::setVertexArrayObject(GLuint name) {
     }
 
     if (name && m_currVaoState.vaoId() == name) {
-        GFXSTREAM_ERROR("set vao to self, no-op (%u)", name);
+        GFXSTREAM_VERBOSE("set vao to self, no-op (%u)", name);
         return;
     }
 
