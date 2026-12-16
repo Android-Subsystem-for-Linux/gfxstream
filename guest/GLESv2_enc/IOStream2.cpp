@@ -18,6 +18,8 @@
 
 #include <GLES3/gl31.h>
 
+#include <algorithm>
+#include <cstring>
 #include <vector>
 
 #include <assert.h>
@@ -118,28 +120,36 @@ void IOStream::uploadPixels(void* context, int width, int height, int depth, uns
         } else {
 
             if (startOffset > 0) {
-                std::vector<char> paddingToDiscard(startOffset, 0);
-                writeFully(&paddingToDiscard[0], startOffset);
-            }
-            // need to upload row by row
-            size_t paddingSize = totalRowSize - pixelRowSize;
-            std::vector<char> paddingToDiscard(paddingSize, 0);
-
-            char* start = (char*)pixels + startOffset;
-
-            for (int i = 0; i < height; i++) {
-                if (pixelRowSize > width * bpp) {
-                    size_t rowSlack = pixelRowSize - width * bpp;
-                    std::vector<char> rowSlackToDiscard(rowSlack, 0);
-                    writeFully(start, width * bpp);
-                    writeFully(&rowSlackToDiscard[0], rowSlack);
-                    writeFully(&paddingToDiscard[0], paddingSize);
-                    start += totalRowSize;
-                } else {
-                    writeFully(start, pixelRowSize);
-                    writeFully(&paddingToDiscard[0], paddingSize);
-                    start += totalRowSize;
+                static constexpr size_t kZeroChunk = 65536;
+                std::vector<char> zeros(std::min<size_t>(startOffset, kZeroChunk), 0);
+                size_t rem = static_cast<size_t>(startOffset);
+                while (rem > 0) {
+                    size_t chunk = std::min(rem, zeros.size());
+                    writeFully(zeros.data(), chunk);
+                    rem -= chunk;
                 }
+            }
+            // Pack strided rows into bounded strips instead of issuing 2-3 syscalls per row.
+            const size_t activeRowBytes =
+                (pixelRowSize > width * bpp) ? static_cast<size_t>(width * bpp)
+                                             : static_cast<size_t>(pixelRowSize);
+            const size_t rowStride = static_cast<size_t>(totalRowSize);
+            const size_t stripTarget = 262144;
+            const size_t rowsPerStrip = std::max<size_t>(1, stripTarget / std::max<size_t>(1, rowStride));
+            std::vector<char> strip(rowsPerStrip * rowStride, 0);
+
+            const char* start = static_cast<const char*>(pixels) + startOffset;
+            int row = 0;
+            while (row < height) {
+                const int batch = static_cast<int>(
+                    std::min<size_t>(rowsPerStrip, static_cast<size_t>(height - row)));
+                for (int r = 0; r < batch; ++r) {
+                    std::memcpy(strip.data() + static_cast<size_t>(r) * rowStride, start,
+                                activeRowBytes);
+                    start += rowStride;
+                }
+                writeFully(strip.data(), static_cast<size_t>(batch) * rowStride);
+                row += batch;
             }
         }
     } else {
