@@ -101,6 +101,13 @@ int VirtioGpuContext::CreateAddressSpaceGraphicsInstance(
     const address_space_device_control_ops& asgOps, VirtioGpuResource& resource) {
     const VirtioGpuResourceId resourceId = resource.GetId();
 
+    if (mAddressSpaceHandles.find(resourceId) != mAddressSpaceHandles.end()) {
+        GFXSTREAM_ERROR(
+            "failed to create ASG instance on context %u: ASG instance already exists for resource %u",
+            mId, resourceId);
+        return -EEXIST;
+    }
+
     void* resourceHva = nullptr;
     uint64_t resourceHvaSize = 0;
     if (resource.Map(&resourceHva, &resourceHvaSize) != 0) {
