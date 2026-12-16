@@ -614,12 +614,20 @@ AddressSpaceGraphicsContext::AddressSpaceGraphicsContext(
             .virtioGpuCapsetId = mVirtioGpuInfo ?
                 std::optional<uint32_t>(mVirtioGpuInfo->capsetId) :
                 std::nullopt,
+            .exiting = &mExiting,
         };
         mCurrentConsumer = mConsumerInterface.create(consumerCreateInfo, nullptr);
     }
 }
 
 AddressSpaceGraphicsContext::~AddressSpaceGraphicsContext() {
+    mExiting.store(true, std::memory_order_release);
+    if (mRingAllocation.buffer) {
+        auto* toHost = reinterpret_cast<struct ring_buffer*>(
+            mRingAllocation.buffer + offsetof(struct asg_ring_storage, to_host));
+        __atomic_store_n(reinterpret_cast<asg_host_state*>(&toHost->state),
+                         ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+    }
     if (mCurrentConsumer) {
         bool hadActivePreSave = false;
         {
@@ -672,6 +680,7 @@ void AddressSpaceGraphicsContext::perform(AddressSpaceDevicePingInfo* info) {
             .virtioGpuCapsetId = mVirtioGpuInfo ?
                 std::optional<uint32_t>(mVirtioGpuInfo->capsetId) :
                 std::nullopt,
+            .exiting = &mExiting,
         };
         mCurrentConsumer = mConsumerInterface.create(consumerCreateInfo, nullptr);
 
@@ -912,6 +921,7 @@ bool AddressSpaceGraphicsContext::load(gfxstream::Stream* stream) {
 
     mVersion = stream->getBe32();
     const uint32_t exitingTag = stream->getBe32();
+    mExiting.store(exitingTag != 0, std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(mConsumerStateMutex);
         mConsumerState = ConsumerState{};
@@ -971,6 +981,7 @@ bool AddressSpaceGraphicsContext::load(gfxstream::Stream* stream) {
         .virtioGpuCapsetId = mVirtioGpuInfo ?
             std::optional<uint32_t>(mVirtioGpuInfo->capsetId) :
             std::nullopt,
+        .exiting = &mExiting,
     };
     mCurrentConsumer = mConsumerInterface.create(consumerCreateInfo, stream);
     if (!mCurrentConsumer || stream->hasErrors()) {

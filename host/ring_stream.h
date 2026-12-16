@@ -54,6 +54,11 @@ class RingStream final : public IOStream {
         return mAbortedReadForSnapshot.exchange(false, std::memory_order_acq_rel);
     }
 
+    void requestExit() {
+        mShouldExit.store(true, std::memory_order_release);
+        __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+    }
+
     void reloadRingConfig();
 
   protected:
@@ -70,6 +75,10 @@ class RingStream final : public IOStream {
     void type2Read(uint32_t available, size_t* count, char** current, const char* ptrEnd);
     void type3Read(uint32_t available, size_t* count, char** current, const char* ptrEnd);
     bool shouldAbortForSnapshot() const;
+    bool isExiting() const {
+        return mShouldExit.load(std::memory_order_acquire) ||
+               (mExiting && mExiting->load(std::memory_order_acquire));
+    }
     void onPauseForSnapshot();
     void onResumeAfterSnapshot();
 
@@ -96,6 +105,7 @@ class RingStream final : public IOStream {
     size_t mTotalRecv = 0;
     bool mBenchmarkEnabled = false;
     std::atomic<bool> mShouldExit{false};
+    const std::atomic<bool>* mExiting = nullptr;
     std::atomic<bool> mAbortedReadForSnapshot{false};
     mutable std::mutex mSnapshotStateMutex;
     bool mShouldExitForSnapshot = false;

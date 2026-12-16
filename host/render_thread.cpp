@@ -341,6 +341,13 @@ void RenderThread::sendExitSignal() {
     mExitSignal.broadcastAndUnlock(&lock);
 }
 
+void RenderThread::requestExit() {
+    mDecodersShouldStop.store(true, std::memory_order_release);
+    if (mRingStream) {
+        mRingStream->requestExit();
+    }
+}
+
 void RenderThread::addressSpaceGraphicsReloadRingConfig() {
     if (mRingStream) {
         mRingStream->reloadRingConfig();
