@@ -31,6 +31,7 @@ gfxstream::base::StaticLock sGlobalSettingsLock;
 
 static uint32_t s_gles2Gles = 0;
 static uint32_t s_coreProfile = 0;
+static uint32_t s_hostRendererIsAdreno = 0;
 
 void setGles2Gles(bool isGles2Gles) {
     __atomic_store_n(&s_gles2Gles, isGles2Gles ? 1 : 0, __ATOMIC_RELAXED);
@@ -38,6 +39,14 @@ void setGles2Gles(bool isGles2Gles) {
 
 bool isGles2Gles() {
     return __atomic_load_n(&s_gles2Gles, __ATOMIC_RELAXED) != 0;
+}
+
+void setHostRendererIsAdreno(bool isAdreno) {
+    __atomic_store_n(&s_hostRendererIsAdreno, isAdreno ? 1 : 0, __ATOMIC_RELAXED);
+}
+
+bool isHostRendererAdreno() {
+    return __atomic_load_n(&s_hostRendererIsAdreno, __ATOMIC_RELAXED) != 0;
 }
 
 void setCoreProfile(bool isCore) {

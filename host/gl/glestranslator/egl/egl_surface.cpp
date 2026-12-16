@@ -15,12 +15,20 @@
 */
 #include "egl_surface.h"
 
+#include "common/share_group.h"
 #include "egl_display.h"
 #include "egl_os_api.h"
 
 std::atomic<unsigned int> EglSurface::s_nextSurfaceHndl{0};
 
 EglSurface::~EglSurface(){ 
+    if (m_dpy && m_dpy->supportsIsolatedShareGroups() && (glRboColor || glRboDepth)) {
+        if (auto sg = glRboShareGroup.lock()) {
+            sg->queueDeferredRboDelete(glRboColor, glRboDepth);
+        }
+        glRboColor = 0;
+        glRboDepth = 0;
+    }
 
     if(m_type == EglSurface::PBUFFER) {
         m_dpy->nativeType()->releasePbuffer(m_native);
