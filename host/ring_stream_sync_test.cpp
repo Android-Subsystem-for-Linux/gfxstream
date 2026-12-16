@@ -280,6 +280,147 @@ TEST(RingStreamSyncTest, SnapshotPauseResumeAndCancelFlow) {
     EXPECT_FALSE(stream.consumeAbortedReadForSnapshot());
 }
 
+TEST(RingStreamSyncTest, Type1ReadBatchesMultipleXfersAcrossRingWrap) {
+    std::vector<char> ringStorage(kAsgConsumerRingStorageSize, 0);
+    std::vector<char> auxBuffer(kTestSmallAuxBufSize, 0);
+
+    auto info = MakeCreateInfo(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize,
+                               kTestSmallFlushInterval);
+    RingStream stream(info, kTestInitialStreamBufSize);
+    auto guestCtx = AttachGuestContext(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize);
+
+    // Push 320 xfers in 20 batches of 16, exceeding the 256-entry ring buffer to
+    // exercise wrap-around copying and single batched readRaw() delivery.
+    constexpr uint32_t kBatchSize = 16;
+    constexpr uint32_t kBatches = 20;
+    constexpr uint32_t kChunkBytes = 16;
+    static_assert(kBatchSize * kChunkBytes <= kTestSmallAuxBufSize);
+
+    uint32_t seq = 0;
+    uint32_t expectedConsumed = 0;
+    for (uint32_t batch = 0; batch < kBatches; ++batch) {
+        std::vector<uint8_t> expected(kBatchSize * kChunkBytes);
+        for (uint32_t i = 0; i < kBatchSize; ++i) {
+            const uint32_t offset = i * kChunkBytes;
+            const uint32_t word = seq++;
+            for (uint32_t w = 0; w < kChunkBytes / sizeof(uint32_t); ++w) {
+                const uint32_t value = (word << 4) | w;
+                std::memcpy(auxBuffer.data() + offset + w * sizeof(uint32_t), &value, sizeof(value));
+                std::memcpy(expected.data() + offset + w * sizeof(uint32_t), &value, sizeof(value));
+            }
+            const asg_type1_xfer xfer = {.offset = offset, .size = kChunkBytes};
+            ASSERT_EQ(ring_buffer_write(guestCtx.to_host, &xfer, sizeof(xfer), 1), 1);
+        }
+
+        std::vector<uint8_t> actual(expected.size(), 0);
+        EXPECT_EQ(stream.read(actual.data(), actual.size()), expected.size());
+        EXPECT_EQ(actual, expected);
+        expectedConsumed += expected.size();
+        EXPECT_EQ(__atomic_load_n(&guestCtx.ring_config->host_consumed_pos, __ATOMIC_ACQUIRE),
+                  expectedConsumed);
+        EXPECT_EQ(ring_buffer_available_read(guestCtx.to_host, nullptr), 0u);
+    }
+}
+
+TEST(RingStreamSyncTest, Type1ReadMidBatchOverflowCommitsConsumedOnly) {
+    std::vector<char> ringStorage(kAsgConsumerRingStorageSize, 0);
+    std::vector<char> auxBuffer(kTestSmallAuxBufSize, 0);
+
+    auto info = MakeCreateInfo(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize,
+                               kTestSmallFlushInterval);
+    RingStream stream(info, kTestInitialStreamBufSize);
+    auto guestCtx = AttachGuestContext(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize);
+
+    std::memset(auxBuffer.data() + 0, 0x11, 64);
+    std::memset(auxBuffer.data() + 64, 0x22, 64);
+    std::memset(auxBuffer.data() + 128, 0x33, 128);
+
+    const asg_type1_xfer xfers[3] = {
+        {.offset = 0, .size = 64},
+        {.offset = 64, .size = 64},
+        {.offset = 128, .size = 128},
+    };
+    for (const auto& xfer : xfers) {
+        ASSERT_EQ(ring_buffer_write(guestCtx.to_host, &xfer, sizeof(xfer), 1), 1);
+    }
+
+    // Request 160 bytes: first two xfers (128 B) fit, third (128 B) must stay queued.
+    std::vector<uint8_t> first(160, 0);
+    EXPECT_EQ(stream.read(first.data(), first.size()), 128u);
+    EXPECT_EQ(std::vector<uint8_t>(first.begin(), first.begin() + 64),
+              std::vector<uint8_t>(64, 0x11));
+    EXPECT_EQ(std::vector<uint8_t>(first.begin() + 64, first.begin() + 128),
+              std::vector<uint8_t>(64, 0x22));
+    EXPECT_EQ(__atomic_load_n(&guestCtx.ring_config->host_consumed_pos, __ATOMIC_ACQUIRE), 128u);
+    EXPECT_EQ(ring_buffer_available_read(guestCtx.to_host, nullptr), sizeof(asg_type1_xfer));
+
+    std::vector<uint8_t> second(128, 0);
+    EXPECT_EQ(stream.read(second.data(), second.size()), 128u);
+    EXPECT_EQ(second, std::vector<uint8_t>(128, 0x33));
+    EXPECT_EQ(__atomic_load_n(&guestCtx.ring_config->host_consumed_pos, __ATOMIC_ACQUIRE), 256u);
+    EXPECT_EQ(ring_buffer_available_read(guestCtx.to_host, nullptr), 0u);
+}
+
+TEST(RingStreamSyncTest, Type1ReadOversizedFirstXferUsesReadBuffer) {
+    std::vector<char> ringStorage(kAsgConsumerRingStorageSize, 0);
+    std::vector<char> auxBuffer(kTestSmallAuxBufSize, 0);
+
+    auto info = MakeCreateInfo(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize,
+                               kTestSmallFlushInterval);
+    RingStream stream(info, kTestInitialStreamBufSize);
+    auto guestCtx = AttachGuestContext(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize);
+
+    std::vector<uint8_t> expected(256);
+    for (size_t i = 0; i < expected.size(); ++i) {
+        expected[i] = static_cast<uint8_t>(i);
+    }
+    std::memcpy(auxBuffer.data(), expected.data(), expected.size());
+    const asg_type1_xfer xfer = {.offset = 0, .size = static_cast<uint32_t>(expected.size())};
+    ASSERT_EQ(ring_buffer_write(guestCtx.to_host, &xfer, sizeof(xfer), 1), 1);
+
+    std::vector<uint8_t> actual;
+    for (int chunk = 0; chunk < 4; ++chunk) {
+        std::vector<uint8_t> part(64, 0);
+        ASSERT_EQ(stream.read(part.data(), part.size()), part.size());
+        actual.insert(actual.end(), part.begin(), part.end());
+        EXPECT_EQ(__atomic_load_n(&guestCtx.ring_config->host_consumed_pos, __ATOMIC_ACQUIRE),
+                  256u);
+        EXPECT_EQ(ring_buffer_available_read(guestCtx.to_host, nullptr), 0u);
+    }
+    EXPECT_EQ(actual, expected);
+}
+
+TEST(RingStreamSyncTest, Type1ReadInvalidXferMidBatchCommitsPrecedingValidXfers) {
+    std::vector<char> ringStorage(kAsgConsumerRingStorageSize, 0);
+    std::vector<char> auxBuffer(kTestSmallAuxBufSize, 0);
+
+    auto info = MakeCreateInfo(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize,
+                               kTestSmallFlushInterval);
+    RingStream stream(info, kTestInitialStreamBufSize);
+    auto guestCtx = AttachGuestContext(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize);
+
+    std::memset(auxBuffer.data() + 0, 0xAA, 32);
+    std::memset(auxBuffer.data() + 32, 0xBB, 32);
+
+    const asg_type1_xfer xfers[3] = {
+        {.offset = 0, .size = 32},
+        {.offset = 32, .size = 32},
+        {.offset = kTestSmallAuxBufSize, .size = 16},
+    };
+    for (const auto& xfer : xfers) {
+        ASSERT_EQ(ring_buffer_write(guestCtx.to_host, &xfer, sizeof(xfer), 1), 1);
+    }
+
+    std::vector<uint8_t> out(128, 0);
+    EXPECT_EQ(stream.read(out.data(), out.size()), 64u);
+    EXPECT_EQ(std::vector<uint8_t>(out.begin(), out.begin() + 32), std::vector<uint8_t>(32, 0xAA));
+    EXPECT_EQ(std::vector<uint8_t>(out.begin() + 32, out.begin() + 64),
+              std::vector<uint8_t>(32, 0xBB));
+    EXPECT_EQ(__atomic_load_n(&guestCtx.ring_config->in_error, __ATOMIC_ACQUIRE), 1u);
+    EXPECT_EQ(__atomic_load_n(&guestCtx.ring_config->host_consumed_pos, __ATOMIC_ACQUIRE), 64u);
+    EXPECT_EQ(ring_buffer_available_read(guestCtx.to_host, nullptr), sizeof(asg_type1_xfer));
+}
+
 }  // namespace
 }  // namespace host
 }  // namespace gfxstream

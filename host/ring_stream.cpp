@@ -533,6 +533,9 @@ void RingStream::type1Read(
     size_t* count, char** current, const char* ptrEnd) {
 
     uint32_t xferTotal = available / sizeof(struct asg_type1_xfer);
+    if (xferTotal == 0) {
+        return;
+    }
 
     if (mType1Xfers.size() < xferTotal) {
         mType1Xfers.resize(xferTotal * 2);
@@ -540,17 +543,18 @@ void RingStream::type1Read(
 
     auto xfersPtr = mType1Xfers.data();
 
-    ring_buffer_copy_contents(
-        mContext.to_host, 0, xferTotal * sizeof(struct asg_type1_xfer), (uint8_t*)xfersPtr);
+    if (ring_buffer_copy_contents(
+            mContext.to_host, 0, xferTotal * sizeof(struct asg_type1_xfer),
+            (uint8_t*)xfersPtr) != 0) {
+        return;
+    }
 
-#ifdef __clang__
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunreachable-code-loop-increment"
-#endif // __clang__
+    uint32_t consumedXfers = 0;
+    uint32_t consumedBytes = 0;
+    const uint32_t buffer_size = mContext.buffer_size;
+
     for (uint32_t i = 0; i < xferTotal; ++i) {
         const asg_type1_xfer& xfer = xfersPtr[i];
-
-        const uint32_t buffer_size = mContext.buffer_size;
 
         // Guest controls offset/size via shared memory; validate against the
         // host-allocated auxiliary buffer before dereferencing.
@@ -558,37 +562,35 @@ void RingStream::type1Read(
             GFXSTREAM_ERROR("Invalid type1 xfer: offset %u, size %u, buffer_size %u\n",
                             xfer.offset, xfer.size, buffer_size);
             __atomic_store_n(&mContext.ring_config->in_error, 1, __ATOMIC_RELEASE);
-            return;
+            break;
         }
 
-        if (*current + xfer.size > ptrEnd) {
+        if (xfer.size > static_cast<size_t>(ptrEnd - *current)) {
             // Save in a temp buffer or we'll get stuck
             if (begin == *current && i == 0) {
                 const char* src = mContext.buffer + xfer.offset;
                 mReadBuffer.resize_noinit(xfer.size);
                 memcpy(mReadBuffer.data(), src, xfer.size);
                 mReadBufferLeft = xfer.size;
-                ring_buffer_advance_read(
-                        mContext.to_host, sizeof(struct asg_type1_xfer), 1);
-                __atomic_fetch_add(&mContext.ring_config->host_consumed_pos, xfersPtr[i].size, __ATOMIC_RELEASE);
+                consumedXfers = 1;
+                consumedBytes = xfer.size;
             }
-            return;
+            break;
         }
         const char* src = mContext.buffer + xfer.offset;
         memcpy(*current, src, xfer.size);
-        ring_buffer_advance_read(
-                mContext.to_host, sizeof(struct asg_type1_xfer), 1);
-        __atomic_fetch_add(&mContext.ring_config->host_consumed_pos, xfer.size, __ATOMIC_RELEASE);
         *current += xfer.size;
         *count += xfer.size;
-
-        // TODO: Figure out why running multiple xfers here can result in data
-        // corruption and remove clang diagnostic block.
-        return;
+        ++consumedXfers;
+        consumedBytes += xfer.size;
     }
-#ifdef __clang__
-#pragma clang diagnostic pop
-#endif // __clang__
+
+    if (consumedXfers > 0) {
+        ring_buffer_advance_read(
+            mContext.to_host, consumedXfers * sizeof(struct asg_type1_xfer), 1);
+        __atomic_fetch_add(&mContext.ring_config->host_consumed_pos, consumedBytes,
+                           __ATOMIC_RELEASE);
+    }
 }
 
 void RingStream::type2Read(
