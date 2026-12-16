@@ -225,10 +225,11 @@ EGLContext_t::EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* share
 
     flags = 0;
     clientState = new GLClientState(majorVersion, minorVersion);
-     if (shareCtx)
+    if (shareCtx)
         sharedGroup = shareCtx->getSharedGroup();
     else
         sharedGroup = GLSharedGroupPtr(new GLSharedGroup());
+    sharedGroup->noteThread(static_cast<uint64_t>(getCurrentThreadId()));
     assert(dpy == (EGLDisplay)&s_display);
     s_display.onCreateContext((EGLContext)this);
 };
@@ -543,14 +544,16 @@ egl_window_surface_t::~egl_window_surface_t() {
         rcEnc->rcDestroyWindowSurface(rcEnc, rcSurface);
     }
 
-    auto* anwHelper = hostCon->anwHelper();
-    if (buffer) {
+    auto* anwHelper = hostCon ? hostCon->anwHelper() : nullptr;
+    if (buffer && anwHelper) {
         EGLClientBuffer pendingBuffer = buffer;
         buffer = nullptr;
         anwHelper->cancelBuffer(nativeWindow, pendingBuffer);
         anwHelper->release(pendingBuffer);
     }
-    anwHelper->release(nativeWindow);
+    if (anwHelper) {
+        anwHelper->release(nativeWindow);
+    }
 }
 
 void egl_window_surface_t::setSwapInterval(int interval)
@@ -901,7 +904,7 @@ EGLBoolean egl_pbuffer_surface_t::init(GLenum pixelFormat)
     if (!rcColorBuffer) {
         GFXSTREAM_ERROR("rcCreateColorBuffer returned 0");
         return EGL_FALSE;
-    } else {
+    } else if (grallocHelper->getGrallocType() == gfxstream::GRALLOC_TYPE_GOLDFISH) {
         refcountPipeFd = qemu_pipe_open("refcount");
         //Send color buffer handle in case RefCountPipe feature is turned on.
         if (qemu_pipe_valid(refcountPipeFd)) {
@@ -1681,6 +1684,8 @@ EGLBoolean eglSwapInterval(EGLDisplay dpy, EGLint interval)
     return EGL_TRUE;
 }
 
+static constexpr uint32_t kNoConfigContextIndex = UINT32_MAX;
+
 static EGLConfig chooseDefaultEglConfig(const EGLDisplay& display) {
     const EGLint attribs[] = {
         EGL_RED_SIZE,   8,
@@ -1691,9 +1696,9 @@ static EGLConfig chooseDefaultEglConfig(const EGLDisplay& display) {
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
         EGL_NONE
     };
-    EGLint numConfigs;
-    EGLConfig config;
-    if (!eglChooseConfig(display, attribs, &config, 1, &numConfigs)) {
+    EGLint numConfigs = 0;
+    EGLConfig config = EGL_NO_CONFIG_KHR;
+    if (!eglChooseConfig(display, attribs, &config, 1, &numConfigs) || numConfigs == 0) {
         GFXSTREAM_ERROR("eglChooseConfig failed to select a default config");
         return EGL_NO_CONFIG_KHR;
     }
@@ -1704,11 +1709,10 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
 {
     VALIDATE_DISPLAY_INIT(dpy, EGL_NO_CONTEXT);
 
-    if (config == EGL_NO_CONFIG_KHR) {
-        config = chooseDefaultEglConfig(dpy);
+    const bool noConfig = (config == EGL_NO_CONFIG_KHR);
+    if (!noConfig) {
+        VALIDATE_CONFIG(config, EGL_NO_CONTEXT);
     }
-
-    VALIDATE_CONFIG(config, EGL_NO_CONTEXT);
 
     EGLint majorVersion = 1; //default
     EGLint minorVersion = 0;
@@ -1840,7 +1844,10 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
     if (majorVersion == 3 && minorVersion == 2) {
         rcMajorVersion = 4;
     }
-    uint32_t rcContext = rcEnc->rcCreateContext(rcEnc, (uintptr_t)s_display.getIndexOfConfig(config), rcShareCtx, rcMajorVersion);
+    const uint32_t configIndex = noConfig
+            ? kNoConfigContextIndex
+            : s_display.getIndexOfConfig(config);
+    uint32_t rcContext = rcEnc->rcCreateContext(rcEnc, configIndex, rcShareCtx, rcMajorVersion);
     if (!rcContext) {
         GFXSTREAM_ERROR("rcCreateContext returned 0");
         setErrorReturn(EGL_BAD_ALLOC, EGL_NO_CONTEXT);
@@ -1894,7 +1901,14 @@ static EGLSurface getOrCreateDummySurface(EGLContext_t* context) {
         EGL_HEIGHT, 16,
         EGL_NONE};
 
-    context->dummy_surface = eglCreatePbufferSurface(context->dpy, context->config, attribs);
+    EGLConfig surfaceConfig = context->config;
+    if (surfaceConfig == EGL_NO_CONFIG_KHR) {
+        surfaceConfig = chooseDefaultEglConfig(context->dpy);
+        if (surfaceConfig == EGL_NO_CONFIG_KHR) {
+            return EGL_NO_SURFACE;
+        }
+    }
+    context->dummy_surface = eglCreatePbufferSurface(context->dpy, surfaceConfig, attribs);
     if (context->dummy_surface == EGL_NO_SURFACE) {
         GFXSTREAM_ERROR("Unable to create a dummy PBuffer EGL surface");
     }
@@ -2019,6 +2033,7 @@ EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLC
         }
 
         // update the client state, share group, and version
+        context->getSharedGroup()->noteThread(static_cast<uint64_t>(getCurrentThreadId()));
         if (context->majorVersion > 1) {
             hostCon->gl2Encoder()->setClientStateMakeCurrent(
                     contextState,
@@ -2124,7 +2139,12 @@ EGLBoolean eglQueryContext(EGLDisplay dpy, EGLContext ctx, EGLint attribute, EGL
     EGLBoolean ret = EGL_TRUE;
     switch (attribute) {
         case EGL_CONFIG_ID:
-            ret = s_display.getConfigAttrib(context->config, EGL_CONFIG_ID, value);
+            if (context->config == EGL_NO_CONFIG_KHR) {
+                *value = 0;
+                ret = EGL_TRUE;
+            } else {
+                ret = s_display.getConfigAttrib(context->config, EGL_CONFIG_ID, value);
+            }
             break;
         case EGL_CONTEXT_CLIENT_TYPE:
             *value = EGL_OPENGL_ES_API;
@@ -2456,14 +2476,14 @@ EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
 
     EGLSync_t* sync = static_cast<EGLSync_t*>(eglsync);
 
-    if (sync && sync->android_native_fence_fd > 0) {
+    if (sync && sync->android_native_fence_fd >= 0) {
         close(sync->android_native_fence_fd);
         sync->android_native_fence_fd = -1;
     }
 
     if (sync) {
         DEFINE_HOST_CONNECTION;
-        if (rcEnc->hasVirtioGpuNativeSync() || rcEnc->hasNativeSync()) {
+        if (rcEnc && (rcEnc->hasVirtioGpuNativeSync() || rcEnc->hasNativeSync())) {
             if (rcEnc->hasAsyncFrameCommands()) {
                 rcEnc->rcDestroySyncKHRAsync(rcEnc, sync->handle);
             } else {
@@ -2564,7 +2584,7 @@ int eglDupNativeFenceFDANDROID(EGLDisplay dpy, EGLSyncKHR eglsync) {
     DPRINT("call");
 
     EGLSync_t* sync = (EGLSync_t*)eglsync;
-    if (sync && sync->android_native_fence_fd > 0) {
+    if (sync && sync->android_native_fence_fd >= 0) {
         int res = dup(sync->android_native_fence_fd);
         return res;
     } else {

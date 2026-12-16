@@ -31,6 +31,7 @@
 #include "GLESTextureUtils.h"
 #include "GLESv2Validation.h"
 #include "gfxstream/common/logging.h"
+#include "sampler_external_rewrite.h"
 
 using gfxstream::guest::BufferData;
 using gfxstream::guest::ChecksumCalculator;
@@ -696,7 +697,7 @@ void GL2Encoder::s_glBufferData(void * self, GLenum target, GLsizeiptr size, con
 
     ctx->m_shared->updateBufferData(bufferId, size, data);
     ctx->m_shared->setBufferUsage(bufferId, usage);
-    if (ctx->m_hasSyncBufferData) {
+    if (ctx->m_hasSyncBufferData && ctx->m_shared->isMultiThreaded()) {
         ctx->glBufferDataSyncAEMU(self, target, size, data, usage);
     } else {
         ctx->m_glBufferData_enc(self, target, size, data, usage);
@@ -1707,183 +1708,6 @@ GLint * GL2Encoder::getCompressedTextureFormats()
     return m_compressedTextureFormats;
 }
 
-// Replace uses of samplerExternalOES with sampler2D, recording the names of
-// modified shaders in data. Also remove
-//   #extension GL_OES_EGL_image_external : require
-//   #extension GL_OES_EGL_image_external_essl3 : require
-// statements.
-//
-// This implementation assumes the input has already been pre-processed. If not,
-// a few cases will be mishandled:
-//
-// 1. "mySampler" will be incorrectly recorded as being a samplerExternalOES in
-//    the following code:
-//      #if 1
-//      uniform sampler2D mySampler;
-//      #else
-//      uniform samplerExternalOES mySampler;
-//      #endif
-//
-// 2. Comments that look like sampler declarations will be incorrectly modified
-//    and recorded:
-//      // samplerExternalOES hahaFooledYou
-//
-// 3. However, GLSL ES does not have a concatentation operator, so things like
-//    this (valid in C) are invalid and not a problem:
-//      #define SAMPLER(TYPE, NAME) uniform sampler#TYPE NAME
-//      SAMPLER(ExternalOES, mySampler);
-//
-
-static const char STR_SAMPLER_EXTERNAL_OES[] = "samplerExternalOES";
-static const char STR_SAMPLER2D_SPACE[]      = "sampler2D         ";
-static const char STR_DEFINE[] = "#define";
-
-static std::vector<std::string> getSamplerExternalAliases(char* str) {
-    std::vector<std::string> res;
-
-    res.push_back(STR_SAMPLER_EXTERNAL_OES);
-
-    // -- capture #define x samplerExternalOES
-    char* c = str;
-    while ((c = strstr(c, STR_DEFINE))) {
-        // Don't push it if samplerExternalOES is not even there.
-        char* samplerExternalOES_next = strstr(c, STR_SAMPLER_EXTERNAL_OES);
-        if (!samplerExternalOES_next) break;
-
-        bool prevIdent = false;
-
-        std::vector<std::string> idents;
-        std::string curr;
-
-        while (*c != '\0') {
-
-            if (isspace(*c)) {
-                if (prevIdent) {
-                    idents.push_back(curr);
-                    curr = "";
-                }
-            }
-
-            if (*c == '\n' || idents.size() == 3) break;
-
-            if (isalpha(*c) || *c == '_') {
-                curr.push_back(*c);
-                prevIdent = true;
-            }
-
-            ++c;
-        }
-
-        if (idents.size() != 3) continue;
-
-        const std::string& defineLhs = idents[1];
-        const std::string& defineRhs = idents[2];
-
-        if (defineRhs == STR_SAMPLER_EXTERNAL_OES) {
-            res.push_back(defineLhs);
-        }
-
-        if (*c == '\0') break;
-    }
-
-    return res;
-}
-
-static bool replaceExternalSamplerUniformDefinition(char* str, const std::string& samplerExternalType, ShaderData* data) {
-    // -- replace "samplerExternalOES" with "sampler2D" and record name
-    char* c = str;
-    while ((c = strstr(c, samplerExternalType.c_str()))) {
-        // Make sure "samplerExternalOES" isn't a substring of a larger token
-        if (c == str || !isspace(*(c-1))) {
-            c++;
-            continue;
-        }
-        char* sampler_start = c;
-        c += samplerExternalType.size();
-        if (!isspace(*c) && *c != '\0' && *c != ';') {
-            continue;
-        } else {
-            // capture sampler name
-            while (isspace(*c) && *c != '\0') {
-                c++;
-            }
-        }
-
-        if ((!isalpha(*c) && *c != '_') || *c == ';') {
-            // not an identifier, but might have some effect anyway.
-            if (samplerExternalType == STR_SAMPLER_EXTERNAL_OES) {
-                memcpy(sampler_start, STR_SAMPLER2D_SPACE, sizeof(STR_SAMPLER2D_SPACE)-1);
-            }
-        } else {
-            char* name_start = c;
-            do {
-                c++;
-            } while (isalnum(*c) || *c == '_');
-
-            size_t len = (size_t)(c - name_start);
-            if (len) {
-                data->samplerExternalNames.push_back(
-                        std::string(name_start, len));
-            }
-
-            // We only need to perform a string replacement for the original
-            // occurrence of samplerExternalOES if a #define was used.
-            //
-            // The important part was to record the name in
-            // |data->samplerExternalNames|.
-            if (samplerExternalType == STR_SAMPLER_EXTERNAL_OES) {
-                memcpy(sampler_start, STR_SAMPLER2D_SPACE, sizeof(STR_SAMPLER2D_SPACE)-1);
-            }
-        }
-    }
-
-    return true;
-}
-
-static bool replaceSamplerExternalWith2D(char* const str, ShaderData* const data)
-{
-    static const char STR_HASH_EXTENSION[] = "#extension";
-    static const char STR_GL_OES_EGL_IMAGE_EXTERNAL[] = "GL_OES_EGL_image_external";
-    static const char STR_GL_OES_EGL_IMAGE_EXTERNAL_ESSL3[] = "GL_OES_EGL_image_external_essl3";
-
-    // -- overwrite all "#extension GL_OES_EGL_image_external : xxx" statements
-    char* c = str;
-    while ((c = strstr(c, STR_HASH_EXTENSION))) {
-        char* start = c;
-        c += sizeof(STR_HASH_EXTENSION)-1;
-        while (isspace(*c) && *c != '\0') {
-            c++;
-        }
-
-        bool hasBaseImageExternal =
-            !strncmp(c, STR_GL_OES_EGL_IMAGE_EXTERNAL,
-                     sizeof(STR_GL_OES_EGL_IMAGE_EXTERNAL) - 1);
-        bool hasEssl3ImageExternal =
-            !strncmp(c, STR_GL_OES_EGL_IMAGE_EXTERNAL_ESSL3,
-                     sizeof(STR_GL_OES_EGL_IMAGE_EXTERNAL_ESSL3) - 1);
-
-        if (hasBaseImageExternal || hasEssl3ImageExternal)
-        {
-            // #extension statements are terminated by end of line
-            c = start;
-            while (*c != '\0' && *c != '\r' && *c != '\n') {
-                *c++ = ' ';
-            }
-        }
-    }
-
-    std::vector<std::string> samplerExternalAliases =
-        getSamplerExternalAliases(str);
-
-    for (size_t i = 0; i < samplerExternalAliases.size(); i++) {
-        if (!replaceExternalSamplerUniformDefinition(
-                str, samplerExternalAliases[i], data))
-            return false;
-    }
-
-    return true;
-}
-
 void GL2Encoder::s_glShaderBinary(void *self, GLsizei, const GLuint *, GLenum, const void*, GLsizei)
 {
     // Although it is not supported, need to set proper error code.
@@ -1920,20 +1744,16 @@ void GL2Encoder::s_glShaderSource(void *self, GLuint shader, GLsizei count, cons
     }
     shaderData->sources = orig_sources;
 
-    int len = glUtilsCalcShaderSourceLen((char**)string, (GLint*)length, count);
-    char *str = new char[len + 1];
-    glUtilsPackStrings(str, (char**)string, (GLint*)length, count);
+    std::string packed;
+    size_t totalLen = 0;
+    for (const auto& s : orig_sources) totalLen += s.size();
+    packed.reserve(totalLen);
+    for (const auto& s : orig_sources) packed.append(s);
 
-    // TODO: pre-process str before calling replaceSamplerExternalWith2D().
-    // Perhaps we can borrow Mesa's pre-processor?
-
-    if (!replaceSamplerExternalWith2D(str, shaderData)) {
-        delete[] str;
-        ctx->setError(GL_OUT_OF_MEMORY);
-        return;
-    }
-    ctx->glShaderString(ctx, shader, str, len + 1);
-    delete[] str;
+    const char* extStr = ctx->m_currExtensions.empty() ? nullptr : ctx->m_currExtensions.c_str();
+    gfxstream::guest::ReplaceSamplerExternalWith2D(packed, &shaderData->samplerExternalNames,
+                                                   extStr);
+    ctx->glShaderString(ctx, shader, packed.c_str(), static_cast<GLsizei>(packed.size()) + 1);
 }
 
 void GL2Encoder::s_glFinish(void *self)
@@ -3352,6 +3172,7 @@ void* GL2Encoder::s_glMapBufferOES(void* self, GLenum target, GLenum access) {
     GL2Encoder* ctx = (GL2Encoder*)self;
 
     RET_AND_SET_ERROR_IF(!GLESv2Validation::bufferTarget(ctx, target), GL_INVALID_ENUM, NULL);
+    RET_AND_SET_ERROR_IF(access != GL_WRITE_ONLY_OES, GL_INVALID_ENUM, NULL);
 
     GLuint boundBuffer = ctx->m_state->getBuffer(target);
 
@@ -3360,7 +3181,7 @@ void* GL2Encoder::s_glMapBufferOES(void* self, GLenum target, GLenum access) {
     BufferData* buf = ctx->m_shared->getBufferData(boundBuffer);
     RET_AND_SET_ERROR_IF(!buf, GL_INVALID_VALUE, NULL);
 
-    return ctx->glMapBufferRange(ctx, target, 0, buf->m_size, access);
+    return ctx->glMapBufferRange(ctx, target, 0, buf->m_size, GL_MAP_WRITE_BIT);
 }
 
 GLboolean GL2Encoder::s_glUnmapBufferOES(void* self, GLenum target) {
@@ -3458,16 +3279,16 @@ GLboolean GL2Encoder::s_glUnmapBuffer(void* self, GLenum target) {
 
     GLboolean host_res = GL_TRUE;
 
-    if (ctx->m_hasAsyncUnmapBuffer) {
-        ctx->glUnmapBufferAsyncAEMU(
-                ctx, target,
-                buf->m_mappedOffset,
-                buf->m_mappedLength,
-                buf->m_mappedAccess,
-                &buf->m_fixedBuffer[buf->m_mappedOffset],
-                &host_res);
-    } else {
-        if (buf->m_mappedAccess & GL_MAP_WRITE_BIT) {
+    if (buf->m_mappedAccess & GL_MAP_WRITE_BIT) {
+        if (ctx->m_hasAsyncUnmapBuffer) {
+            ctx->glUnmapBufferAsyncAEMU(
+                    ctx, target,
+                    buf->m_mappedOffset,
+                    buf->m_mappedLength,
+                    buf->m_mappedAccess,
+                    &buf->m_fixedBuffer[buf->m_mappedOffset],
+                    &host_res);
+        } else {
             ctx->glUnmapBufferAEMU(
                     ctx, target,
                     buf->m_mappedOffset,
@@ -3507,21 +3328,12 @@ void GL2Encoder::s_glFlushMappedBufferRange(void* self, GLenum target, GLintptr 
 
     buf->m_indexRangeCache.invalidateRange(totalOffset, length);
 
-    if (ctx->m_hasAsyncUnmapBuffer) {
-        ctx->glFlushMappedBufferRangeAEMU2(
-                ctx, target,
-                totalOffset,
-                length,
-                buf->m_mappedAccess,
-                &buf->m_fixedBuffer[totalOffset]);
-    } else {
-        ctx->glFlushMappedBufferRangeAEMU(
-                ctx, target,
-                totalOffset,
-                length,
-                buf->m_mappedAccess,
-                &buf->m_fixedBuffer[totalOffset]);
-    }
+    ctx->glFlushMappedBufferRangeAEMU(
+            ctx, target,
+            totalOffset,
+            length,
+            buf->m_mappedAccess,
+            &buf->m_fixedBuffer[totalOffset]);
 }
 
 void GL2Encoder::s_glCompressedTexImage2D(void* self, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid* data) {
@@ -5650,27 +5462,26 @@ void GL2Encoder::s_glActiveShaderProgram(void* self, GLuint pipeline, GLuint pro
 
 GLuint GL2Encoder::s_glCreateShaderProgramv(void* self, GLenum shaderType, GLsizei count, const char** strings) {
 
-    GLint* length = NULL;
     GL2Encoder* ctx = (GL2Encoder*)self;
 
-    int len = glUtilsCalcShaderSourceLen((char**)strings, length, count);
-    char *str = new char[len + 1];
-    glUtilsPackStrings(str, (char**)strings, (GLint*)length, count);
+    std::string packed;
+    for (int i = 0; i < count; i++) {
+        if (strings[i] != NULL) {
+            packed.append(strings[i]);
+        }
+    }
 
     // Do GLSharedGroup and location WorkARound-specific initialization
-    // Phase 1: create a ShaderData and initialize with replaceSamplerExternalWith2D()
+    // Phase 1: create a ShaderData and initialize with ReplaceSamplerExternalWith2D()
     uint32_t spDataId = ctx->m_shared->addNewShaderProgramData();
     ShaderProgramData* spData = ctx->m_shared->getShaderProgramDataById(spDataId);
 
-    if (!replaceSamplerExternalWith2D(str, &spData->shaderData)) {
-        delete [] str;
-        ctx->setError(GL_OUT_OF_MEMORY);
-        ctx->m_shared->deleteShaderProgramDataById(spDataId);
-        return -1;
-    }
+    const char* extStr = ctx->m_currExtensions.empty() ? nullptr : ctx->m_currExtensions.c_str();
+    gfxstream::guest::ReplaceSamplerExternalWith2D(packed, &spData->shaderData.samplerExternalNames,
+                                                   extStr);
 
-    GLuint res = ctx->glCreateShaderProgramvAEMU(ctx, shaderType, count, str, len + 1);
-    delete [] str;
+    GLuint res = ctx->glCreateShaderProgramvAEMU(
+            ctx, shaderType, count, packed.c_str(), static_cast<GLsizei>(packed.size()) + 1);
 
     // Phase 2: do glLinkProgram-related initialization for locationWorkARound
     GLint linkStatus = 0;

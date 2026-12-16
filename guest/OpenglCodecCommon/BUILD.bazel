@@ -1,4 +1,4 @@
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_shared_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_shared_library", "cc_test")
 
 package(
     default_applicable_licenses = ["//:gfxstream_license"],
@@ -41,4 +41,18 @@ cc_shared_library(
     deps = [
         ":gfxstream_guest_openglcodeccommon",
     ],
+)
+
+cc_library(
+    name = "shared_group_thread_tracker",
+    hdrs = ["include/gfxstream/guest/SharedGroupThreadTracker.h"],
+    includes = ["include"],
+)
+
+cc_test(
+    name = "gl_shared_group_test",
+    size = "small",
+    srcs = ["gl_shared_group_test.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [":shared_group_thread_tracker"],
 )

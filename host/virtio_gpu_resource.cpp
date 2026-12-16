@@ -164,6 +164,10 @@ std::optional<AhbDrmFormatInfo> GetAhbDrmFormatInfo(uint32_t ahbFormat) {
             return AhbDrmFormatInfo{DRM_FORMAT_ABGR2101010, 4};
         case AHARDWAREBUFFER_FORMAT_R8_UNORM:
             return AhbDrmFormatInfo{DRM_FORMAT_R8, 1};
+        case AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420:
+            return AhbDrmFormatInfo{DRM_FORMAT_NV12, 1};
+        case 0x36:  // AHARDWAREBUFFER_FORMAT_YCBCR_P010
+            return AhbDrmFormatInfo{DRM_FORMAT_P010, 2};
         default:
             return std::nullopt;
     }
@@ -195,7 +199,19 @@ int fillExportHandle(struct stream_renderer_handle* outHandle, BlobDescriptorTyp
         outHandle->handle_type = descriptorInfo.streamHandleType;
         return 0;
     }
-    outHandle->os_handle = std::get<ExternalHandleType>(descriptorInfo.descriptor);
+    auto& rawHandle = std::get<ExternalHandleType>(descriptorInfo.descriptor);
+#ifdef __ANDROID__
+    if (descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB) {
+        if (rawHandle == 0) {
+            return -EINVAL;
+        }
+        outHandle->os_handle = rawHandle;
+        outHandle->handle_type = descriptorInfo.streamHandleType;
+        rawHandle = 0;
+        return 0;
+    }
+#endif
+    outHandle->os_handle = rawHandle;
     outHandle->handle_type = descriptorInfo.streamHandleType;
     return 0;
 }
@@ -204,7 +220,8 @@ int fillExportHandle(struct stream_renderer_handle* outHandle, BlobDescriptorTyp
 
 /*static*/
 std::optional<VirtioGpuResource> VirtioGpuResource::Create(
-    const struct stream_renderer_resource_create_args* args, struct iovec* iov, uint32_t num_iovs) {
+    const struct stream_renderer_resource_create_args* args, struct iovec* iov, uint32_t num_iovs,
+    bool allowGlOnlyRgbaAhb) {
 
     const auto resourceType = GetResourceType(*args);
     GFXSTREAM_DEBUG("resource id: %u, type: %d", args->handle, (int)resourceType);
@@ -231,8 +248,8 @@ std::optional<VirtioGpuResource> VirtioGpuResource::Create(
         auto format = *formatOpt;
         const bool linear = (args->bind & VIRGL_BIND_LINEAR) != 0;
 
-        if (!FrameBuffer::getFB()->createColorBufferWithResourceHandle(args->width, args->height,
-                                                                       format, args->handle, linear)) {
+        if (!FrameBuffer::getFB()->createColorBufferWithResourceHandle(
+                args->width, args->height, format, args->handle, linear, allowGlOnlyRgbaAhb)) {
             const std::string formatString = ToString(format);
             GFXSTREAM_ERROR("Failed to create color buffer with resource handle %d. (%dx%d, format: %s)",
                             args->handle, args->width, args->height, formatString.c_str());
@@ -272,7 +289,7 @@ std::optional<VirtioGpuResource> VirtioGpuResource::Create(
             return std::nullopt;
         }
 
-        auto resourceOpt = Create(createArgs, nullptr, 0);
+        auto resourceOpt = Create(createArgs, nullptr, 0, /*allowGlOnlyRgbaAhb=*/false);
         if (!resourceOpt) {
             return std::nullopt;
         }
@@ -285,6 +302,17 @@ std::optional<VirtioGpuResource> VirtioGpuResource::Create(
             GFXSTREAM_ERROR("failed to create blob resource: unhandled type.");
             return std::nullopt;
         }
+#ifdef __ANDROID__
+        if (descriptorInfoOpt &&
+            descriptorInfoOpt->descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB) {
+            if (auto* ahbHandle = std::get_if<ExternalHandleType>(
+                    &descriptorInfoOpt->descriptorInfo.descriptor);
+                ahbHandle && *ahbHandle != 0) {
+                AHardwareBuffer_acquire(
+                    reinterpret_cast<AHardwareBuffer*>(static_cast<uintptr_t>(*ahbHandle)));
+            }
+        }
+#endif
 
         resource = std::move(*resourceOpt);
     } else {
@@ -440,6 +468,20 @@ int VirtioGpuResource::Destroy() {
     } else if (mResourceType == VirtioGpuResourceType::COLOR_BUFFER) {
         FrameBuffer::getFB()->closeColorBuffer(mId);
     }
+#ifdef __ANDROID__
+    if (mBlobMemory && std::holds_alternative<ExternalMemoryInfo>(*mBlobMemory)) {
+        auto& info = std::get<ExternalMemoryInfo>(*mBlobMemory);
+        if (info && info->descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB) {
+            if (auto* ahbHandle =
+                    std::get_if<ExternalHandleType>(&info->descriptorInfo.descriptor);
+                ahbHandle && *ahbHandle != 0) {
+                AHardwareBuffer_release(
+                    reinterpret_cast<AHardwareBuffer*>(static_cast<uintptr_t>(*ahbHandle)));
+                *ahbHandle = 0;
+            }
+        }
+    }
+#endif
     return 0;
 }
 
@@ -498,10 +540,9 @@ void VirtioGpuResource::AttachIov(struct iovec* iov, uint32_t num_iovs) {
         }
         mIovs.push_back(iov[i]);
     }
-
-    if (linearSize > 0) {
-        mLinear.resize(linearSize, 0);
-    }
+    // Defer mLinear allocation until a CPU TransferRead/TransferWrite actually touches it.
+    // GPU-backed COLOR_BUFFER resources frequently attach large backing iovs without ever
+    // issuing CPU transfers.
 }
 
 void VirtioGpuResource::AttachToContext(VirtioGpuContextId contextId) {
@@ -632,6 +673,25 @@ int VirtioGpuResource::GetCaching(uint32_t* outCaching) const {
     return -EINVAL;
 }
 
+static int EnsureLinearBacking(std::vector<char>& linear,
+                               const std::vector<struct iovec>& iovs,
+                               VirtioGpuResourceId id) {
+    if (!linear.empty()) {
+        return 0;
+    }
+    size_t total = 0;
+    for (const auto& iov : iovs) {
+        if (!SafeAddSizeT(total, iov.iov_len, &total)) {
+            GFXSTREAM_ERROR("Failed to transfer: iov length overflows for resource %d.", id);
+            return -EINVAL;
+        }
+    }
+    if (total > 0) {
+        linear.resize(total, 0);
+    }
+    return 0;
+}
+
 // Corresponds to Virtio GPU "TransferFromHost" commands and VMM requests to
 // copy into display buffers.
 int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,
@@ -647,8 +707,16 @@ int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,
         GFXSTREAM_ERROR("Failed to transfer: unexpected blob.");
         return -EINVAL;
     } else if (mResourceType == VirtioGpuResourceType::PIPE) {
+        ret = EnsureLinearBacking(mLinear, iovs ? *iovs : mIovs, mId);
+        if (ret != 0) {
+            return ret;
+        }
         ret = ReadFromPipeToLinear(offset, box);
     } else if (mResourceType == VirtioGpuResourceType::BUFFER) {
+        ret = EnsureLinearBacking(mLinear, iovs ? *iovs : mIovs, mId);
+        if (ret != 0) {
+            return ret;
+        }
         ret = ReadFromBufferToLinear(offset, box);
     } else if (mResourceType == VirtioGpuResourceType::COLOR_BUFFER) {
         // VMM display fallback (e.g. non-AHB DMA_BUF ColorBuffers) calls TransferRead with
@@ -709,6 +777,11 @@ int VirtioGpuResource::TransferRead(uint64_t offset, stream_renderer_box* box,
             if (mLinear.empty()) {
                 mLinear.resize(requiredSize, 0);
             }
+        } else {
+            ret = EnsureLinearBacking(mLinear, mIovs, mId);
+            if (ret != 0) {
+                return ret;
+            }
         }
         ret = ReadFromColorBufferToLinear(offset, box);
     } else {
@@ -740,8 +813,17 @@ int VirtioGpuResource::TransferWrite(uint64_t offset, stream_renderer_box* box,
         return -EINVAL;
     }
 
+    if (mResourceType == VirtioGpuResourceType::BLOB) {
+        GFXSTREAM_ERROR("Failed to transfer: unexpected blob.");
+        return -EINVAL;
+    }
+
+    int ret = EnsureLinearBacking(mLinear, iovs ? *iovs : mIovs, mId);
+    if (ret != 0) {
+        return ret;
+    }
+
     // First, copy from the desired iov to this resource's linear buffer:
-    int ret = 0;
     if (iovs) {
         ret = TransferFromIov(offset, box, *iovs);
     } else {
@@ -753,10 +835,7 @@ int VirtioGpuResource::TransferWrite(uint64_t offset, stream_renderer_box* box,
     }
 
     // Second, copy from this resource's linear buffer to the underlying backend resource:
-    if (mResourceType == VirtioGpuResourceType::BLOB) {
-        GFXSTREAM_ERROR("Failed to transfer: unexpected blob.");
-        return -EINVAL;
-    } else if (mResourceType == VirtioGpuResourceType::PIPE) {
+    if (mResourceType == VirtioGpuResourceType::PIPE) {
         return WriteToPipeFromLinear(offset, box);
     } else if (mResourceType == VirtioGpuResourceType::BUFFER) {
         return WriteToBufferFromLinear(offset, box);
@@ -1062,6 +1141,16 @@ int VirtioGpuResource::ExportBlob(struct stream_renderer_handle* outHandle) {
         if (!descriptorInfoOpt) {
             return -EINVAL;
         }
+#ifdef __ANDROID__
+        if (descriptorInfoOpt->descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB) {
+            if (auto* ahbHandle = std::get_if<ExternalHandleType>(
+                    &descriptorInfoOpt->descriptorInfo.descriptor);
+                ahbHandle && *ahbHandle != 0) {
+                AHardwareBuffer_acquire(
+                    reinterpret_cast<AHardwareBuffer*>(static_cast<uintptr_t>(*ahbHandle)));
+            }
+        }
+#endif
         return fillExportHandle(outHandle, descriptorInfoOpt->descriptorInfo);
     }
 
