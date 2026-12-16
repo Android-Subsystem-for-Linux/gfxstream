@@ -1,9 +1,33 @@
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//:build_variables.bzl", "GFXSTREAM_HOST_COPTS", "GFXSTREAM_HOST_DEFINES", "GFXSTREAM_HOST_LINKOPTS")
 
 package(
     default_applicable_licenses = ["//:gfxstream_license"],
     default_visibility = ["//:gfxstream"],
+)
+
+cc_library(
+    name = "adreno_shader_workaround",
+    srcs = [
+        "adreno_shader_workaround.cpp",
+    ],
+    hdrs = [
+        "adreno_shader_workaround.h",
+    ],
+    copts = GFXSTREAM_HOST_COPTS,
+    includes = ["."],
+    deps = [
+        "//common/utils:gfxstream_glsl_preprocess",
+    ],
+)
+
+cc_test(
+    name = "adreno_shader_workaround_test",
+    size = "small",
+    srcs = ["adreno_shader_workaround_test.cpp"],
+    copts = GFXSTREAM_HOST_COPTS,
+    visibility = ["//visibility:public"],
+    deps = [":adreno_shader_workaround"],
 )
 
 cc_library(
@@ -18,7 +42,10 @@ cc_library(
         "shader_parser.cpp",
         "shader_validator.cpp",
         "transform_feedback_data.cpp",
-    ] + glob(["*.h"]),
+    ] + glob(
+        ["*.h"],
+        exclude = ["adreno_shader_workaround.h"],
+    ),
     hdrs = [
         "gles_v30_imp.cpp",
         "gles_v31_imp.cpp",
@@ -33,6 +60,7 @@ cc_library(
     linkopts = GFXSTREAM_HOST_LINKOPTS,
     local_defines = GFXSTREAM_HOST_DEFINES,
     deps = [
+        ":adreno_shader_workaround",
         "//common/base:gfxstream_common_base",
         "//common/logging:gfxstream_common_logging",
         "//host/common:gfxstream_host_common",

@@ -32,6 +32,7 @@
 #include <optional>
 #include <unordered_map>
 
+#include "adreno_shader_workaround.h"
 #include "angle_shader_parser.h"
 #include "gles_v2_context.h"
 #include "gles_v2_validate.h"
@@ -414,22 +415,24 @@ static void blitFromCurrentReadBufferANDROID(EGLImage image) {
         }
     }
 
-    if (img->globalTexObj) {
-        img->saveableTexture->makeDirty();
-        GLuint globalTexObj = img->globalTexObj->getGlobalName();
-        ctx->blitFromReadBufferToTextureFlipped(
-                globalTexObj, img->width, img->height,
-                img->internalFormat, img->format, img->type);
-    } else if (img->isNative) {
+    s_eglIface->waitImageSync(img);
+
+    if (img->isNative) {
         if (!img->width || !img->height || !img->internalFormat) {
             fprintf(stderr, "%s: error: Tried to blit to internal image, "
                     "but we don't know the width, height or internalformat.\n", __func__);
             return;
         }
         ctx->blitFromReadBufferToEGLImage(
-		    img->nativeImage,
-			img->internalFormat,
-			img->width, img->height);
+            img->nativeImage,
+            img->internalFormat,
+            img->width, img->height);
+    } else if (img->globalTexObj) {
+        img->saveableTexture->makeDirty();
+        GLuint globalTexObj = img->globalTexObj->getGlobalName();
+        ctx->blitFromReadBufferToTextureFlipped(
+                globalTexObj, img->width, img->height,
+                img->internalFormat, img->format, img->type);
     }
 }
 
@@ -3927,8 +3930,11 @@ GL_APICALL void  GL_APIENTRY glShaderSource(GLuint shader, GLsizei count, const 
                         string[i]);
                 }
             }
-            ctx->dispatcher().glShaderSource(globalShaderName, count, string,
-                                         length);
+            if (sp->wasRewrittenForGles2Gles()) {
+                ctx->dispatcher().glShaderSource(globalShaderName, 1, sp->parsedLines(), NULL);
+            } else {
+                ctx->dispatcher().glShaderSource(globalShaderName, count, string, length);
+            }
         } else {
             if (sDebugPrintShaders) { // save repeated checks
                 for (GLsizei i = 0; i < 1; ++i) {
@@ -4729,10 +4735,7 @@ GL_APICALL void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglIma
                 texData->type = img->type;
                 texData->texStorageLevels = img->texStorageLevels;
                 texData->sourceEGLImage = imagehndl;
-                if (img->sync) {
-                    // insert gpu side fence to make sure we are done with any blit ops.
-                    ctx->dispatcher().glWaitSync(img->sync, 0, GL_TIMEOUT_IGNORED);
-                }
+                s_eglIface->waitImageSync(img);
                 if (!imagehndl) {
                     fprintf(stderr, "glEGLImageTargetTexture2DOES with empty handle\n");
                 }
@@ -4767,10 +4770,7 @@ GL_APICALL void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglIma
             texData->setGlobalName(img->globalTexObj->getGlobalName());
             texData->setSaveableTexture(
                     SaveableTexturePtr(img->saveableTexture));
-            if (img->sync) {
-                // insert gpu side fence to make sure we are done with any blit ops.
-                ctx->dispatcher().glWaitSync(img->sync, 0, GL_TIMEOUT_IGNORED);
-            }
+            s_eglIface->waitImageSync(img);
             if (!imagehndl) {
                 fprintf(stderr, "glEGLImageTargetTexture2DOES with empty handle\n");
             }
@@ -4801,13 +4801,17 @@ GL_APICALL void GL_APIENTRY glEGLImageTargetRenderbufferStorageOES(GLenum target
     rbData->height = img->height;
 
     if (img->isNative) {
+        rbData->eglImageGlobalTexObject.reset();
         if (!ctx->dispatcher().glEGLImageTargetRenderbufferStorageOES) {
             fprintf(stderr, "%s: warning, glEGLImageTargetRenderbufferStorageOES not found\n", __func__);
         } else {
             ctx->dispatcher().glEGLImageTargetRenderbufferStorageOES(target, (GLeglImageOES)img->nativeImage);
         }
+        s_eglIface->waitImageSync(img);
         return;
     }
+
+    s_eglIface->waitImageSync(img);
 
     //
     // acquire the texture in the renderbufferData that it is an eglImage target

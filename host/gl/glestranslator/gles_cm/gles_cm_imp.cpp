@@ -2241,6 +2241,28 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
     unsigned int imagehndl = SafeUIntFromPointer(image);
     ImagePtr img = s_eglIface->getEGLImage(imagehndl);
     if (img) {
+        if (img->isNative) {
+            if (!ctx->dispatcher().glEGLImageTargetTexture2DOES) {
+                fprintf(stderr, "%s: warning, glEGLImageTargetTexture2DOES not found\n", __func__);
+            } else {
+                ctx->dispatcher().glEGLImageTargetTexture2DOES(target, (GLeglImageOES)img->nativeImage);
+            }
+            if (ctx->shareGroup().get()) {
+                TextureData *texData = getTextureTargetData(target);
+                SET_ERROR_IF(texData==NULL,GL_INVALID_OPERATION);
+                texData->width = img->width;
+                texData->height = img->height;
+                texData->border = img->border;
+                texData->internalFormat = img->internalFormat;
+                texData->format = img->format;
+                texData->type = img->type;
+                texData->texStorageLevels = img->texStorageLevels;
+                texData->sourceEGLImage = imagehndl;
+                s_eglIface->waitImageSync(img);
+            }
+            return;
+        }
+        if (!img->globalTexObj) return;
         // Create the texture object in the underlying EGL implementation,
         // flag to the OpenGL layer to skip the image creation and map the
         // current binded texture object to the existing global object.
@@ -2264,10 +2286,7 @@ GL_API void GL_APIENTRY glEGLImageTargetTexture2DOES(GLenum target, GLeglImageOE
             texData->setGlobalName(img->globalTexObj->getGlobalName());
             texData->setSaveableTexture(
                     SaveableTexturePtr(img->saveableTexture));
-            if (img->sync) {
-                // insert gpu side fence to make sure we are done with any blit ops.
-                ctx->dispatcher().glWaitSync(img->sync, 0, GL_TIMEOUT_IGNORED);
-            }
+            s_eglIface->waitImageSync(img);
         }
     }
 }
@@ -2290,6 +2309,19 @@ GL_API void GL_APIENTRY glEGLImageTargetRenderbufferStorageOES(GLenum target, GL
             ctx->shareGroup()->getObjectData(NamedObjectType::RENDERBUFFER, rb);
     RenderbufferData *rbData = (RenderbufferData *)objData;
     SET_ERROR_IF(!rbData,GL_INVALID_OPERATION);
+
+    if (img->isNative) {
+        rbData->eglImageGlobalTexObject.reset();
+        if (!ctx->dispatcher().glEGLImageTargetRenderbufferStorageOES) {
+            fprintf(stderr, "%s: warning, glEGLImageTargetRenderbufferStorageOES not found\n", __func__);
+        } else {
+            ctx->dispatcher().glEGLImageTargetRenderbufferStorageOES(target, (GLeglImageOES)img->nativeImage);
+        }
+        s_eglIface->waitImageSync(img);
+        return;
+    }
+
+    s_eglIface->waitImageSync(img);
 
     //
     // acquire the texture in the renderbufferData that it is an eglImage target
