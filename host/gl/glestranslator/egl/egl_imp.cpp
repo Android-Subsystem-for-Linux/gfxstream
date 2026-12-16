@@ -61,6 +61,7 @@ namespace translator {
 namespace egl {
 
 ImagePtr getEGLImage(unsigned int imageId);
+void waitImageSync(const ImagePtr& img);
 GLEScontext* getGLESContext();
 GlLibrary* getGlLibrary();
 void* getProcAddressFromEGL(const char*);
@@ -91,6 +92,7 @@ static void initGlobalInfo()
 static const EGLiface s_eglIface = {
     .getGLESContext = translator::egl::getGLESContext,
     .getEGLImage = translator::egl::getEGLImage,
+    .waitImageSync = translator::egl::waitImageSync,
     .eglGetGlLibrary = translator::egl::getGlLibrary,
     .createAndBindAuxiliaryContext = translator::egl::createAndBindAuxiliaryContext,
     .unbindAndDestroyAuxiliaryContext = translator::egl::unbindAndDestroyAuxiliaryContext,
@@ -866,7 +868,7 @@ EGLAPI EGLBoolean EGLAPIENTRY eglDestroySurface(EGLDisplay display, EGLSurface s
     if(!srfc.get()) {
         RETURN_ERROR(EGL_FALSE,EGL_BAD_SURFACE);
     }
-    if (srfc->type() == EglSurface::WINDOW) {
+    if (srfc->type() == EglSurface::WINDOW || dpy->supportsIsolatedShareGroups()) {
         dpy->removeSurface(surface);
     } else {
         g_eglInfo->markSurfaceForDestroy(dpy, surface);
@@ -1011,27 +1013,36 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
                 RETURN_ERROR(EGL_NO_CONTEXT,EGL_BAD_ATTRIBUTE);
     }
 
-    if(share_context != EGL_NO_CONTEXT) {
-        ContextPtr sharedCtxPtr = dpy->getContext(share_context);
-        if(!sharedCtxPtr.get()) {
-            RETURN_ERROR(EGL_NO_CONTEXT,EGL_BAD_CONTEXT);
+    gfxstream::base::AutoLock mutex(*graphicsDriverLock());
+
+    ContextPtr sharedCtxPtr;
+    EglOS::Context* shareNativeCtx = nullptr;
+    if (share_context != EGL_NO_CONTEXT) {
+        sharedCtxPtr = dpy->getContext(share_context);
+        if (!sharedCtxPtr.get()) {
+            iface->deleteGLESContext(glesCtx);
+            RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_CONTEXT);
+        }
+        if (dpy->getManager(glesVersion) != dpy->getManager(sharedCtxPtr->version())) {
+            iface->deleteGLESContext(glesCtx);
+            RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_MATCH);
         }
         shareGroupId = sharedCtxPtr->getShareGroup()->getId();
+        shareNativeCtx = sharedCtxPtr->nativeType();
         assert(shareGroupId);
     }
-
-    gfxstream::base::AutoLock mutex(*graphicsDriverLock());
 
     ContextPtr ctx(new EglContext(dpy, shareGroupId, cfg,
                                   glesCtx, glesVersion,
                                   profile_mask,
                                   dpy->getManager(glesVersion),
-                                  stream));
+                                  stream,
+                                  shareNativeCtx));
     if(ctx->nativeType()) {
         return dpy->addContext(ctx);
     }
     // ~EglContext releases glesCtx.
-    return EGL_NO_CONTEXT;
+    RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_ALLOC);
 }
 
 EGLAPI EGLContext EGLAPIENTRY eglCreateContext(EGLDisplay display, EGLConfig config,
@@ -1047,9 +1058,10 @@ EGLAPI EGLContext EGLAPIENTRY eglLoadContext(EGLDisplay display, const EGLint *a
 
 EGLAPI EGLBoolean EGLAPIENTRY eglDestroyContext(EGLDisplay display, EGLContext context) {
     VALIDATE_DISPLAY(display);
-    VALIDATE_CONTEXT(context);
-
+    // Hold graphicsDriverLock() before VALIDATE_CONTEXT so its local ContextPtr
+    // drops (and invokes ~EglContext() if last ref) while the lock is still held.
     gfxstream::base::AutoLock mutex(*graphicsDriverLock());
+    VALIDATE_CONTEXT(context);
     dpy->removeContext(context);
     return EGL_TRUE;
 }
@@ -1120,7 +1132,10 @@ EGLAPI EGLBoolean EGLAPIENTRY eglMakeCurrent(EGLDisplay display,
                RETURN_ERROR(EGL_FALSE,EGL_BAD_ACCESS);
            }
            thread->updateInfo(ContextPtr(),dpy,NULL,ShareGroupPtr(),dpy->getManager(prevCtx->version()));
+           prevCtx->setSurfaces(SurfacePtr(), SurfacePtr());
+           prevCtx.reset();
        }
+       return EGL_TRUE;
     } else { //assining new context
         VALIDATE_CONTEXT(context);
         VALIDATE_SURFACE(draw,newDrawSrfc);
@@ -1184,42 +1199,71 @@ EGLAPI EGLBoolean EGLAPIENTRY eglMakeCurrent(EGLDisplay display,
             g_eglInfo->getIface(newCtx->version())->initContext(newCtx->getGlesContext(), newCtx->getShareGroup(),
                                                                 dpy->nativeTextureDecompressionEnabled(),
                                                                 dpy->programBinaryLinkStatusEnabled());
-            g_eglInfo->sweepDestroySurfaces();
-        }
+            const bool isolated = dpy->supportsIsolatedShareGroups();
+            if (isolated) {
+                const GLESiface* gles2Iface = g_eglInfo->getIface(GLES_2_0);
+                if (gles2Iface && newCtx->getShareGroup()) {
+                    for (GLuint rbo : newCtx->getShareGroup()->takeDeferredRboDeletes()) {
+                        gles2Iface->deleteRbo(rbo);
+                    }
+                }
+            } else {
+                g_eglInfo->sweepDestroySurfaces();
+            }
 
-        if (newDrawPtr->type() == EglSurface::PBUFFER &&
-            newReadPtr->type() == EglSurface::PBUFFER) {
+            if (newDrawPtr->type() == EglSurface::PBUFFER &&
+                newReadPtr->type() == EglSurface::PBUFFER) {
 
-            EglPbufferSurface* tmpPbSurfacePtr =
-                static_cast<EglPbufferSurface*>(newDrawPtr);
-            EglPbufferSurface* tmpReadPbSurfacePtr =
-                static_cast<EglPbufferSurface*>(newReadPtr);
+                EglPbufferSurface* tmpPbSurfacePtr =
+                    static_cast<EglPbufferSurface*>(newDrawPtr);
+                EglPbufferSurface* tmpReadPbSurfacePtr =
+                    static_cast<EglPbufferSurface*>(newReadPtr);
 
-            EGLint width, height, readWidth, readHeight;
-            GLint colorFormat, depthStencilFormat, multisamples;
-            GLint readColorFormat, readDepthStencilFormat, readMultisamples;
+                if (isolated) {
+                    ShareGroupPtr targetSg = newCtx->getShareGroup();
+                    auto rebindSurfaceRbos = [&](EglPbufferSurface* s) {
+                        ShareGroupPtr ownerSg = s->glRboShareGroup.lock();
+                        if (ownerSg != targetSg) {
+                            if (ownerSg && (s->glRboColor || s->glRboDepth)) {
+                                ownerSg->queueDeferredRboDelete(s->glRboColor, s->glRboDepth);
+                            }
+                            s->glRboColor = 0;
+                            s->glRboDepth = 0;
+                            s->glRboShareGroup = targetSg;
+                        }
+                    };
+                    rebindSurfaceRbos(tmpPbSurfacePtr);
+                    if (tmpReadPbSurfacePtr != tmpPbSurfacePtr) {
+                        rebindSurfaceRbos(tmpReadPbSurfacePtr);
+                    }
+                }
 
-            sGetPbufferSurfaceGLProperties(
-                    tmpPbSurfacePtr,
-                    &width, &height,
-                    &multisamples,
-                    &colorFormat, &depthStencilFormat);
+                EGLint width, height, readWidth, readHeight;
+                GLint colorFormat, depthStencilFormat, multisamples;
+                GLint readColorFormat, readDepthStencilFormat, readMultisamples;
 
-            sGetPbufferSurfaceGLProperties(
-                    tmpReadPbSurfacePtr,
-                    &readWidth, &readHeight,
-                    &readMultisamples,
-                    &readColorFormat, &readDepthStencilFormat);
+                sGetPbufferSurfaceGLProperties(
+                        tmpPbSurfacePtr,
+                        &width, &height,
+                        &multisamples,
+                        &colorFormat, &depthStencilFormat);
 
-            newCtx->getGlesContext()->initDefaultFBO(
-                    width, height,
-                    colorFormat, depthStencilFormat, multisamples,
-                    &tmpPbSurfacePtr->glRboColor,
-                    &tmpPbSurfacePtr->glRboDepth,
-                    readWidth, readHeight,
-                    readColorFormat, readDepthStencilFormat, readMultisamples,
-                    &tmpReadPbSurfacePtr->glRboColor,
-                    &tmpReadPbSurfacePtr->glRboDepth);
+                sGetPbufferSurfaceGLProperties(
+                        tmpReadPbSurfacePtr,
+                        &readWidth, &readHeight,
+                        &readMultisamples,
+                        &readColorFormat, &readDepthStencilFormat);
+
+                newCtx->getGlesContext()->initDefaultFBO(
+                        width, height,
+                        colorFormat, depthStencilFormat, multisamples,
+                        &tmpPbSurfacePtr->glRboColor,
+                        &tmpPbSurfacePtr->glRboDepth,
+                        readWidth, readHeight,
+                        readColorFormat, readDepthStencilFormat, readMultisamples,
+                        &tmpReadPbSurfacePtr->glRboColor,
+                        &tmpReadPbSurfacePtr->glRboDepth);
+            }
         }
 
         // Initialize the GLES extension function table used in
@@ -1229,9 +1273,13 @@ EGLAPI EGLBoolean EGLAPIENTRY eglMakeCurrent(EGLDisplay display,
         g_eglInfo->initClientExtFuncTable(newCtx->version());
     }
 
-    // release previous context surface binding
-    if(prevCtx.get() && releaseContext) {
-        prevCtx->setSurfaces(SurfacePtr(),SurfacePtr());
+    // Release previous context surface binding and drop prevCtx while holding
+    // graphicsDriverLock() so ~EglContext() (if destroyed while current) runs
+    // under the lock.
+    if (prevCtx.get() && releaseContext) {
+        gfxstream::base::AutoLock mutex(*graphicsDriverLock());
+        prevCtx->setSurfaces(SurfacePtr(), SurfacePtr());
+        prevCtx.reset();
     }
 
     return EGL_TRUE;
@@ -1372,27 +1420,50 @@ eglGetProcAddress(const char *procname){
 /************************** KHR IMAGE *************************************************************/
 ImagePtr getEGLImage(unsigned int imageId)
 {
-    ThreadInfo* thread  = getThreadInfo();
-    EglDisplay* dpy     = static_cast<EglDisplay*>(thread->eglDisplay);
-    ContextPtr  ctx     = thread->eglContext;
-    if (ctx.get()) {
-        const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
-        return dpy->getImage(reinterpret_cast<EGLImageKHR>(imageId),
-                iface->restoreTexture);
-    } else {
-        // Maybe this is a native image, so we don't need a current gl context.
-        const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
-        return dpy->getImage(reinterpret_cast<EGLImageKHR>(imageId),
-                iface->restoreTexture);
+    ThreadInfo* thread = getThreadInfo();
+    EglDisplay* dpy = static_cast<EglDisplay*>(thread->eglDisplay);
+    if (!dpy) {
+        return nullptr;
     }
-    return nullptr;
+    const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    return dpy->getImage(reinterpret_cast<EGLImageKHR>(imageId),
+            iface ? iface->restoreTexture : nullptr);
+}
+
+void waitImageSync(const ImagePtr& img)
+{
+    if (!img) {
+        return;
+    }
+    auto nativeSync = img->getNativeSync();
+    if (nativeSync && nativeSync->sync != EGL_NO_SYNC_KHR) {
+        ThreadInfo* thread = getThreadInfo();
+        EglDisplay* dpy = static_cast<EglDisplay*>(thread->eglDisplay);
+        if (dpy) {
+            dpy->waitNativeSyncKHR(dpy->getHostDriverDisplay(), nativeSync->sync, 0);
+        }
+        return;
+    }
+    if (img->sync) {
+        const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+        if (iface) {
+            iface->waitSync(img->sync, 0, GL_TIMEOUT_IGNORED);
+        }
+    }
 }
 
 EGLAPI EGLImageKHR EGLAPIENTRY eglCreateImageKHR(EGLDisplay display, EGLContext context, EGLenum target, EGLClientBuffer buffer, const EGLint *attrib_list)
 {
-    VALIDATE_DISPLAY(display);
+    VALIDATE_DISPLAY_RETURN(display, EGL_NO_IMAGE_KHR);
 
     if (target != EGL_GL_TEXTURE_2D_KHR) {
+        if (dpy->supportsIsolatedShareGroups() &&
+            (target == EGL_GL_RENDERBUFFER_KHR ||
+             target == EGL_GL_TEXTURE_3D_KHR ||
+             (target >= EGL_GL_TEXTURE_CUBE_MAP_POSITIVE_X_KHR &&
+              target <= EGL_GL_TEXTURE_CUBE_MAP_NEGATIVE_Z_KHR))) {
+            RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_PARAMETER);
+        }
         // Create image from underlying and add to registry
         EGLImage image = dpy->createNativeImage(dpy->getHostDriverDisplay(), 0, target, buffer, attrib_list);
 
@@ -1424,6 +1495,66 @@ EGLAPI EGLImageKHR EGLAPIENTRY eglCreateImageKHR(EGLDisplay display, EGLContext 
             }
         }
         gfxstream::host::get_gfxstream_vm_operations().set_skip_snapshot_save(true);
+        return dpy->addImageKHR(img);
+    }
+
+    if (dpy->supportsIsolatedShareGroups()) {
+        ContextPtr sourceCtx;
+        if (context != EGL_NO_CONTEXT) {
+            sourceCtx = dpy->getContext(context);
+            if (!sourceCtx) {
+                RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_CONTEXT);
+            }
+        } else {
+            sourceCtx = getThreadInfo()->eglContext;
+            if (!sourceCtx) {
+                RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_CONTEXT);
+            }
+        }
+        ShareGroupPtr sg = sourceCtx->getShareGroup();
+        if (!sg) {
+            RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_CONTEXT);
+        }
+        NamedObjectPtr globalTexObject = sg->getNamedObject(
+                NamedObjectType::TEXTURE, SafeUIntFromPointer(buffer));
+        if (!globalTexObject) {
+            RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_PARAMETER);
+        }
+        auto objData = sg->getObjectData(
+                NamedObjectType::TEXTURE, SafeUIntFromPointer(buffer));
+        if (!objData) {
+            RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_PARAMETER);
+        }
+        TextureData* texData = static_cast<TextureData*>(objData);
+        if (!texData->width || !texData->height) {
+            RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_PARAMETER);
+        }
+        EGLContext nativeCtx = static_cast<EGLContext>(sourceCtx->nativeType()->getNative());
+        EGLClientBuffer nativeTex = reinterpret_cast<EGLClientBuffer>(
+                static_cast<uintptr_t>(globalTexObject->getGlobalName()));
+        EGLImage nativeImage = dpy->createNativeImage(
+                dpy->getHostDriverDisplay(), nativeCtx, EGL_GL_TEXTURE_2D_KHR,
+                nativeTex, attrib_list);
+        if (nativeImage == EGL_NO_IMAGE_KHR) {
+            GFXSTREAM_ERROR("%s: native eglCreateImageKHR(EGL_GL_TEXTURE_2D_KHR) failed "
+                            "(tex=%u internalFormat=0x%x %ux%u)",
+                            __func__, globalTexObject->getGlobalName(),
+                            texData->internalFormat, texData->width, texData->height);
+            RETURN_ERROR(EGL_NO_IMAGE_KHR, EGL_BAD_PARAMETER);
+        }
+        ImagePtr img(new EglImage());
+        img->isNative = true;
+        img->nativeImage = nativeImage;
+        img->width = texData->width;
+        img->height = texData->height;
+        img->border = texData->border;
+        img->internalFormat = texData->internalFormat;
+        img->format = texData->format;
+        img->type = texData->type;
+        img->texStorageLevels = texData->texStorageLevels;
+        img->globalTexObj = nullptr;
+        img->needRestore = false;
+        img->sync = nullptr;
         return dpy->addImageKHR(img);
     }
 
@@ -1464,12 +1595,14 @@ EGLAPI EGLImageKHR EGLAPIENTRY eglCreateImageKHR(EGLDisplay display, EGLContext 
 EGLAPI EGLBoolean EGLAPIENTRY eglDestroyImageKHR(EGLDisplay display, EGLImageKHR image)
 {
     VALIDATE_DISPLAY(display);
-    unsigned int imagehndl = SafeUIntFromPointer(image);
-    ImagePtr img = getEGLImage(imagehndl);
+    const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    ImagePtr img = dpy->getImage(image, iface ? iface->restoreTexture : nullptr);
 
     if (!img) return EGL_FALSE;
 
-    const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    const bool removed = dpy->destroyImageKHR(image);
+
+    img->setNativeSync(nullptr);
 
     if (img->sync) {
         iface->deleteSync((GLsync)img->sync);
@@ -1480,11 +1613,15 @@ EGLAPI EGLBoolean EGLAPIENTRY eglDestroyImageKHR(EGLDisplay display, EGLImageKHR
         dpy->destroyNativeImage(dpy->getHostDriverDisplay(), img->nativeImage);
     }
 
-    return dpy->destroyImageKHR(image) ? EGL_TRUE:EGL_FALSE;
+    return removed ? EGL_TRUE : EGL_FALSE;
 }
 
 
-EGLAPI EGLSyncKHR EGLAPIENTRY eglCreateSyncKHR(EGLDisplay dpy, EGLenum type, const EGLint* attrib_list) {
+EGLAPI EGLSyncKHR EGLAPIENTRY eglCreateSyncKHR(EGLDisplay display, EGLenum type, const EGLint* attrib_list) {
+    VALIDATE_DISPLAY_RETURN(display, EGL_NO_SYNC_KHR);
+    if (dpy->supportsIsolatedShareGroups()) {
+        return dpy->createNativeSyncKHR(dpy->getHostDriverDisplay(), type, attrib_list);
+    }
     // swiftshader_indirect used to have a bug with eglCreateSyncKHR
     // but it seems to have been fixed now.
     // BUG: 65587659
@@ -1498,7 +1635,12 @@ EGLAPI EGLSyncKHR EGLAPIENTRY eglCreateSyncKHR(EGLDisplay dpy, EGLenum type, con
     return (EGLSyncKHR)res;
 }
 
-EGLAPI EGLint EGLAPIENTRY eglClientWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR sync, EGLint flags, EGLTimeKHR timeout) {
+EGLAPI EGLint EGLAPIENTRY eglClientWaitSyncKHR(EGLDisplay display, EGLSyncKHR sync, EGLint flags, EGLTimeKHR timeout) {
+    VALIDATE_DISPLAY_RETURN(display, EGL_FALSE);
+    if (dpy->supportsIsolatedShareGroups()) {
+        // Never hold graphicsDriverLock() across a blocking native sync wait.
+        return dpy->clientWaitNativeSyncKHR(dpy->getHostDriverDisplay(), sync, flags, timeout);
+    }
     gfxstream::base::AutoLock mutex(*graphicsDriverLock());
     if (!g_eglInfo->isEgl2EglSyncSafeToUse()) {
         return EGL_CONDITION_SATISFIED_KHR;
@@ -1525,7 +1667,11 @@ EGLAPI EGLint EGLAPIENTRY eglClientWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR sync, 
     return egl_wait_result;
 }
 
-EGLAPI EGLBoolean EGLAPIENTRY eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR sync) {
+EGLAPI EGLBoolean EGLAPIENTRY eglDestroySyncKHR(EGLDisplay display, EGLSyncKHR sync) {
+    VALIDATE_DISPLAY_RETURN(display, EGL_FALSE);
+    if (dpy->supportsIsolatedShareGroups()) {
+        return dpy->destroyNativeSyncKHR(dpy->getHostDriverDisplay(), sync);
+    }
     if (!g_eglInfo->isEgl2EglSyncSafeToUse()) {
         return EGL_TRUE;
     }
@@ -1535,8 +1681,12 @@ EGLAPI EGLBoolean EGLAPIENTRY eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR sync)
 }
 
 EGLAPI EGLBoolean EGLAPIENTRY eglGetSyncAttribKHR(
-    EGLDisplay dpy, EGLSyncKHR sync,
+    EGLDisplay display, EGLSyncKHR sync,
     EGLint attribute, EGLint *value) {
+    VALIDATE_DISPLAY_RETURN(display, EGL_FALSE);
+    if (dpy->supportsIsolatedShareGroups()) {
+        return dpy->getNativeSyncAttribKHR(dpy->getHostDriverDisplay(), sync, attribute, value);
+    }
 
     if (!g_eglInfo->isEgl2EglSyncSafeToUse()) {
         switch (attribute) {
@@ -1595,7 +1745,11 @@ EGLAPI EGLint EGLAPIENTRY eglGetMaxGLESVersion(EGLDisplay display) {
     return (EGLint)dpy->getMaxGlesVersion();
 }
 
-EGLAPI EGLint EGLAPIENTRY eglWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR sync, EGLint flags) {
+EGLAPI EGLint EGLAPIENTRY eglWaitSyncKHR(EGLDisplay display, EGLSyncKHR sync, EGLint flags) {
+    VALIDATE_DISPLAY_RETURN(display, EGL_FALSE);
+    if (dpy->supportsIsolatedShareGroups()) {
+        return dpy->waitNativeSyncKHR(dpy->getHostDriverDisplay(), sync, flags);
+    }
     if (!g_eglInfo->isEgl2EglSyncSafeToUse()) {
         return EGL_TRUE;
     }
@@ -1617,10 +1771,30 @@ EGLAPI void EGLAPIENTRY eglBlitFromCurrentReadBufferANDROID(EGLDisplay dpy, EGLI
 // the write operations on |image| have finished on the GPU when we start
 // reading, so we call eglSetImageFenceANDROID at the end of writing operations
 // in Thread A, and then wait on the fence in Thread B.
-EGLAPI void* EGLAPIENTRY eglSetImageFenceANDROID(EGLDisplay dpy, EGLImageKHR image) {
-    unsigned int imagehndl = SafeUIntFromPointer(image);
-    ImagePtr img = getEGLImage(imagehndl);
+EGLAPI void* EGLAPIENTRY eglSetImageFenceANDROID(EGLDisplay display, EGLImageKHR image) {
+    VALIDATE_DISPLAY_RETURN(display, nullptr);
     const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    ImagePtr img = dpy->getImage(image, iface ? iface->restoreTexture : nullptr);
+    if (dpy->supportsIsolatedShareGroups()) {
+        if (!img) {
+            return nullptr;
+        }
+        EGLDisplay hostDpy = dpy->getHostDriverDisplay();
+        EGLSyncKHR rawSync = dpy->createNativeSyncKHR(hostDpy, EGL_SYNC_FENCE_KHR, nullptr);
+        if (iface) {
+            iface->flush();
+        }
+        if (rawSync != EGL_NO_SYNC_KHR) {
+            auto nativeSync = std::make_shared<NativeEglSync>(
+                rawSync,
+                [dpy, hostDpy](EGLSyncKHR s) { dpy->destroyNativeSyncKHR(hostDpy, s); });
+            img->setNativeSync(std::move(nativeSync));
+        } else {
+            img->setNativeSync(nullptr);
+        }
+        return reinterpret_cast<void*>(image);
+    }
+
     if (!img) return iface->fenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
 
     if (img->sync) {
@@ -1634,8 +1808,27 @@ EGLAPI void* EGLAPIENTRY eglSetImageFenceANDROID(EGLDisplay dpy, EGLImageKHR ima
     return (void*)res;
 }
 
-EGLAPI void EGLAPIENTRY eglWaitImageFenceANDROID(EGLDisplay dpy, void* fence) {
+EGLAPI void EGLAPIENTRY eglWaitImageFenceANDROID(EGLDisplay display, void* fence) {
+    if (!fence) {
+        return;
+    }
+    EglDisplay* dpy = g_eglInfo->getDisplay(display);
+    if (!dpy || !dpy->isInitialize()) {
+        return;
+    }
     const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    if (dpy->supportsIsolatedShareGroups()) {
+        ImagePtr img = dpy->getImage(reinterpret_cast<EGLImageKHR>(fence),
+                                     iface ? iface->restoreTexture : nullptr);
+        if (!img) {
+            return;
+        }
+        auto nativeSync = img->getNativeSync();
+        if (nativeSync && nativeSync->sync != EGL_NO_SYNC_KHR) {
+            dpy->waitNativeSyncKHR(dpy->getHostDriverDisplay(), nativeSync->sync, 0);
+        }
+        return;
+    }
     iface->waitSync((GLsync)fence, 0, -1);
 }
 
@@ -1806,16 +1999,16 @@ EGLAPI EGLContext EGLAPIENTRY eglGetNativeContextANDROID(EGLDisplay display, EGL
 
 EGLAPI EGLImage EGLAPIENTRY eglGetNativeImageANDROID(EGLDisplay display, EGLImage image) {
     VALIDATE_DISPLAY_RETURN(display, (EGLImage)0);
-    unsigned int imagehndl = SafeUIntFromPointer(image);
-    ImagePtr img = getEGLImage(imagehndl);
+    const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    ImagePtr img = dpy->getImage(image, iface ? iface->restoreTexture : nullptr);
     if (!img || !img->isNative) return (EGLImage)0;
     return img->nativeImage;
 }
 
 EGLAPI EGLBoolean EGLAPIENTRY eglSetImageInfoANDROID(EGLDisplay display, EGLImage image, EGLint width, EGLint height, EGLint internalFormat) {
     VALIDATE_DISPLAY_RETURN(display, EGL_FALSE);
-    unsigned int imagehndl = SafeUIntFromPointer(image);
-    ImagePtr img = getEGLImage(imagehndl);
+    const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    ImagePtr img = dpy->getImage(image, iface ? iface->restoreTexture : nullptr);
     if (!img) {
         fprintf(stderr, "%s: error: Could not find image %p\n", __func__, image);
         return EGL_FALSE;

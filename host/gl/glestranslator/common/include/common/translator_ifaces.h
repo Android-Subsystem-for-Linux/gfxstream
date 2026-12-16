@@ -17,6 +17,7 @@
 #define TRANSLATOR_IFACES_H
 
 #include <memory>
+#include <mutex>
 #include <unordered_map>
 #include <functional>
 
@@ -26,6 +27,7 @@
 #include "render-utils/small_vector.h"
 
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <GLES/gl.h>
 #include <GLES2/gl2.h>
 #include <GLES3/gl3.h>
@@ -46,6 +48,23 @@ typedef struct {
 class SaveableTexture;
 typedef std::shared_ptr<SaveableTexture> SaveableTexturePtr;
 
+struct NativeEglSync {
+    using DestroyFn = std::function<void(EGLSyncKHR)>;
+
+    NativeEglSync(EGLSyncKHR s, DestroyFn fn) : sync(s), destroyFn(std::move(fn)) {}
+    ~NativeEglSync() {
+        if (sync != EGL_NO_SYNC_KHR && destroyFn) {
+            destroyFn(sync);
+        }
+    }
+
+    NativeEglSync(const NativeEglSync&) = delete;
+    NativeEglSync& operator=(const NativeEglSync&) = delete;
+
+    EGLSyncKHR sync = EGL_NO_SYNC_KHR;
+    DestroyFn destroyFn;
+};
+
 struct EglImage
 {
     EglImage() :
@@ -65,6 +84,17 @@ struct EglImage
         needRestore(false),
         sync(nullptr) { }
     ~EglImage(){};
+
+    void setNativeSync(std::shared_ptr<NativeEglSync> next) {
+        std::lock_guard<std::mutex> lock(nativeSyncLock);
+        nativeSync = std::move(next);
+    }
+
+    std::shared_ptr<NativeEglSync> getNativeSync() const {
+        std::lock_guard<std::mutex> lock(nativeSyncLock);
+        return nativeSync;
+    }
+
     bool isNative;
     bool isImported;
     EGLImage nativeImage;
@@ -80,6 +110,8 @@ struct EglImage
     SaveableTexturePtr saveableTexture;
     bool needRestore;
     GLsync sync;
+    mutable std::mutex nativeSyncLock;
+    std::shared_ptr<NativeEglSync> nativeSync;
 };
 
 typedef std::shared_ptr<EglImage> ImagePtr;
@@ -131,6 +163,9 @@ struct EGLiface {
 
     // Retrieve a shared pointer to a global EglImage object named |imageId|
     ImagePtr    (*getEGLImage)(unsigned int imageId);
+
+    // Insert a GPU-side wait for the latest write fence attached to |img|.
+    void        (*waitImageSync)(const ImagePtr& img);
 
     // Return instance of GlLibrary class to use for dispatch.
     // at runtime. This is implemented in the EGL library because on Windows

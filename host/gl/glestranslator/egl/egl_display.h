@@ -83,6 +83,44 @@ public:
         return nativeType()->destroyImageKHR(dpy, image);
     }
 
+    bool supportsIsolatedShareGroups() const;
+
+    EGLSyncKHR createNativeSyncKHR(
+            EGLDisplay dpy,
+            EGLenum type,
+            const EGLint* attrib_list) {
+        return nativeType()->createSyncKHR(dpy, type, attrib_list);
+    }
+
+    EGLBoolean destroyNativeSyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync) {
+        return nativeType()->destroySyncKHR(dpy, sync);
+    }
+
+    EGLint clientWaitNativeSyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint flags,
+            EGLTimeKHR timeout) {
+        return nativeType()->clientWaitSyncKHR(dpy, sync, flags, timeout);
+    }
+
+    EGLint waitNativeSyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint flags) {
+        return nativeType()->waitSyncKHR(dpy, sync, flags);
+    }
+
+    EGLBoolean getNativeSyncAttribKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint attribute,
+            EGLint* value) {
+        return nativeType()->getSyncAttribKHR(dpy, sync, attribute, value);
+    }
+
     EGLDisplay getHostDriverDisplay() {
         return nativeType()->getNative();
     }

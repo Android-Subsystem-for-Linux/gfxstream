@@ -44,7 +44,8 @@ public:
                GLESVersion ver,
                EGLint profile_mask,
                ObjectNameManager* mngr,
-               gfxstream::Stream* stream);
+               gfxstream::Stream* stream,
+               EglOS::Context* shareNativeCtx = nullptr);
     bool usingSurface(SurfacePtr surface);
     EglOS::Context* nativeType() const { return m_native.get(); }
     bool getAttrib(EGLint attrib, EGLint* value);

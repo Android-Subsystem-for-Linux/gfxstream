@@ -392,75 +392,6 @@ GL_APICALL void GL_APIENTRY glDrawRangeElements(GLenum mode, GLuint start, GLuin
 }
 
 // GuestSyncs: Tracks the system-wide set of GL syncs, puts them in a
-// distinguished namespace from EGL syncs. This is in its own class as opposed
-// to a NameSpace because a) no real need to snapshot save/load those and b) it
-// needs to span all contexts and give the same names across the entire system,
-// as sync objects live outside of GL context state.
-// This is to fix dEQP negative_api tests that delete sync object 0x1 but fail due
-// to it colliding with an EGL fence name.
-class GuestSyncs {
-public:
-    GuestSyncs() { }
-
-    GLsync create(GLsync newHostSync) {
-        GLsync res = (GLsync)(uintptr_t)mNameCounter;
-        mSyncs[res] = newHostSync;
-        mNameCounter++;
-        if (!mNameCounter) mNameCounter = 0x1000;
-        return res;
-    }
-
-    GLsync lookupWithError(GLsync guestSync, GLint* err) {
-        *err = GL_NO_ERROR;
-        GLsync host = (GLsync)0x0;
-
-        const auto& it = mSyncs.find(guestSync);
-        if (it == mSyncs.end()) {
-            *err = GL_INVALID_VALUE;
-            return host;
-        } else {
-            host = it->second;
-        }
-        return host;
-    }
-
-    GLsync removeWithError(GLsync guestSyncToDelete, GLint* err) {
-        *err = GL_NO_ERROR;
-        GLsync host = (GLsync)0x0;
-
-        if (!guestSyncToDelete) {
-            return host;
-        }
-
-        const auto& it = mSyncs.find(guestSyncToDelete);
-        if (it == mSyncs.end()) {
-            *err = GL_INVALID_VALUE;
-            return host;
-        } else {
-            host = it->second;
-        }
-
-        mSyncs.erase(it);
-        return host;
-    }
-
-    bool isSync(GLsync guestSync) {
-        return mSyncs.find(guestSync) != mSyncs.end();
-    }
-
-    gfxstream::base::Lock& lock() { return mLock; }
-
-private:
-    std::unordered_map<GLsync, GLsync> mSyncs;
-    mutable gfxstream::base::Lock mLock;
-    uint32_t mNameCounter = 0x1;
-};
-
-static GuestSyncs* sSyncs() {
-    static GuestSyncs* s = new GuestSyncs;
-    return s;
-}
-
 static GLsync internal_glFenceSync(GLenum condition, GLbitfield flags) {
     GET_CTX_V2_RET(0);
     if (!ctx->dispatcher().glFenceSync) {
@@ -526,57 +457,62 @@ static void internal_glGetSynciv(GLsync sync, GLenum pname, GLsizei bufsize, GLs
 
 GL_APICALL GLsync GL_APIENTRY glFenceSync(GLenum condition, GLbitfield flags) {
     GET_CTX_V2_RET(0);
+    RET_AND_SET_ERROR_IF(!ctx->shareGroup().get(), GL_INVALID_OPERATION, 0);
 
-    gfxstream::base::AutoLock lock(sSyncs()->lock());
     GLsync hostSync = internal_glFenceSync(condition, flags);
-    GLsync guestSync = sSyncs()->create(hostSync);
-    return guestSync;
+    if (!hostSync) {
+        return 0;
+    }
+    return static_cast<GLsync>(ctx->shareGroup()->createGuestSync(hostSync));
 }
 
 GL_APICALL GLenum GL_APIENTRY glClientWaitSync(GLsync wait_on, GLbitfield flags, GLuint64 timeout) {
     GET_CTX_V2_RET(GL_WAIT_FAILED);
-    GLint err = GL_NO_ERROR;
+    RET_AND_SET_ERROR_IF(!ctx->shareGroup().get(), GL_INVALID_OPERATION, GL_WAIT_FAILED);
 
-    gfxstream::base::AutoLock lock(sSyncs()->lock());
-    GLsync hostSync = sSyncs()->lookupWithError(wait_on, &err);
-    RET_AND_SET_ERROR_IF(err != GL_NO_ERROR, err, GL_WAIT_FAILED);
+    bool found = false;
+    GLsync hostSync = static_cast<GLsync>(ctx->shareGroup()->lookupGuestSync(wait_on, &found));
+    RET_AND_SET_ERROR_IF(!found, GL_INVALID_VALUE, GL_WAIT_FAILED);
     return internal_glClientWaitSync(hostSync, flags, timeout);
 }
 
 GL_APICALL void GL_APIENTRY glWaitSync(GLsync wait_on, GLbitfield flags, GLuint64 timeout) {
     GET_CTX_V2();
-    GLint err = GL_NO_ERROR;
+    SET_ERROR_IF(!ctx->shareGroup().get(), GL_INVALID_OPERATION);
 
-    gfxstream::base::AutoLock lock(sSyncs()->lock());
-    GLsync hostSync = sSyncs()->lookupWithError(wait_on, &err);
-    SET_ERROR_IF(err != GL_NO_ERROR, err);
+    bool found = false;
+    GLsync hostSync = static_cast<GLsync>(ctx->shareGroup()->lookupGuestSync(wait_on, &found));
+    SET_ERROR_IF(!found, GL_INVALID_VALUE);
     internal_glWaitSync(hostSync, flags, timeout);
 }
 
 GL_APICALL void GL_APIENTRY glDeleteSync(GLsync to_delete) {
     GET_CTX_V2();
-    GLint err = GL_NO_ERROR;
+    SET_ERROR_IF(!ctx->shareGroup().get(), GL_INVALID_OPERATION);
 
-    gfxstream::base::AutoLock lock(sSyncs()->lock());
-    GLsync hostSync = sSyncs()->removeWithError(to_delete, &err);
-    SET_ERROR_IF(err != GL_NO_ERROR, err);
-    internal_glDeleteSync(hostSync);
+    bool found = false;
+    GLsync hostSync = static_cast<GLsync>(ctx->shareGroup()->removeGuestSync(to_delete, &found));
+    SET_ERROR_IF(!found, GL_INVALID_VALUE);
+    if (hostSync) {
+        internal_glDeleteSync(hostSync);
+    }
 }
 
 GL_APICALL GLboolean GL_APIENTRY glIsSync(GLsync sync) {
     GET_CTX_V2_RET(0);
-
-    gfxstream::base::AutoLock lock(sSyncs()->lock());
-    return sSyncs()->isSync(sync) ? GL_TRUE : GL_FALSE;
+    if (!ctx->shareGroup().get()) {
+        return GL_FALSE;
+    }
+    return ctx->shareGroup()->isGuestSync(sync) ? GL_TRUE : GL_FALSE;
 }
 
 GL_APICALL void GL_APIENTRY glGetSynciv(GLsync sync, GLenum pname, GLsizei bufSize, GLsizei * length, GLint * values) {
     GET_CTX_V2();
-    GLint err = GL_NO_ERROR;
+    SET_ERROR_IF(!ctx->shareGroup().get(), GL_INVALID_OPERATION);
 
-    gfxstream::base::AutoLock lock(sSyncs()->lock());
-    GLsync hostSync = sSyncs()->lookupWithError(sync, &err);
-    SET_ERROR_IF(err != GL_NO_ERROR, err);
+    bool found = false;
+    GLsync hostSync = static_cast<GLsync>(ctx->shareGroup()->lookupGuestSync(sync, &found));
+    SET_ERROR_IF(!found, GL_INVALID_VALUE);
     ctx->dispatcher().glGetSynciv(hostSync, pname, bufSize, length, values);
 }
 

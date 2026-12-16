@@ -36,18 +36,29 @@ EglDisplay::EglDisplay(EGLNativeDisplayType dpy,
 };
 
 EglDisplay::~EglDisplay() {
+    ContextsHndlMap contexts;
+    SurfacesHndlMap surfaces;
+    {
+        gfxstream::base::AutoLock mutex(m_lock);
+        contexts.swap(m_contexts);
+        surfaces.swap(m_surfaces);
+    }
+    // Destroy contexts and surfaces outside m_lock so ~EglContext() can query
+    // m_dpy->getContext(...) without deadlocking on non-recursive m_lock.
+    contexts.clear();
+    surfaces.clear();
+
     gfxstream::base::AutoLock mutex(m_lock);
-
-    // In case terminate() was not called:
-    m_contexts.clear();
-    m_surfaces.clear();
-
     m_configs.clear();
 
     delete m_manager[GLES_1_1];
     delete m_manager[GLES_2_0];
 
     delete m_idpy;
+}
+
+bool EglDisplay::supportsIsolatedShareGroups() const {
+    return EglGlobalInfo::isEgl2Egl() && m_idpy && m_idpy->supportsIsolatedShareGroups();
 }
 
 void EglDisplay::initialize(int renderableType) {
@@ -63,10 +74,16 @@ bool EglDisplay::isInitialize() {
 }
 
 void EglDisplay::terminate(){
-    gfxstream::base::AutoLock mutex(m_lock);
-    m_contexts.clear();
-    m_surfaces.clear();
-    m_initialized = false;
+    ContextsHndlMap contexts;
+    SurfacesHndlMap surfaces;
+    {
+        gfxstream::base::AutoLock mutex(m_lock);
+        contexts.swap(m_contexts);
+        surfaces.swap(m_surfaces);
+        m_initialized = false;
+    }
+    contexts.clear();
+    surfaces.clear();
 }
 
 namespace CompareEglConfigs {
@@ -386,43 +403,55 @@ void* EglDisplay::getLowLevelContext(EGLContext ctx) const {
 }
 
 bool EglDisplay::removeSurface(EGLSurface s) {
-    gfxstream::base::AutoLock mutex(m_lock);
-    /* s is "key" in map<unsigned int, SurfacePtr>. */
-    unsigned int hndl = SafeUIntFromPointer(s);
-    SurfacesHndlMap::iterator it = m_surfaces.find(hndl);
-    if(it != m_surfaces.end()) {
+    SurfacePtr removed;
+    {
+        gfxstream::base::AutoLock mutex(m_lock);
+        /* s is "key" in map<unsigned int, SurfacePtr>. */
+        unsigned int hndl = SafeUIntFromPointer(s);
+        SurfacesHndlMap::iterator it = m_surfaces.find(hndl);
+        if (it == m_surfaces.end()) {
+            return false;
+        }
+        removed = std::move(it->second);
         m_surfaces.erase(it);
-        return true;
     }
-    return false;
+    return true;
 }
 
 bool EglDisplay::removeContext(EGLContext ctx) {
-    gfxstream::base::AutoLock mutex(m_lock);
-    /* ctx is "key" in map<unsigned int, ContextPtr>. */
-    unsigned int hndl = SafeUIntFromPointer(ctx);
-    ContextsHndlMap::iterator it = m_contexts.find(hndl);
-    if(it != m_contexts.end()) {
+    ContextPtr removed;
+    {
+        gfxstream::base::AutoLock mutex(m_lock);
+        /* ctx is "key" in map<unsigned int, ContextPtr>. */
+        unsigned int hndl = SafeUIntFromPointer(ctx);
+        ContextsHndlMap::iterator it = m_contexts.find(hndl);
+        if (it == m_contexts.end()) {
+            return false;
+        }
+        removed = std::move(it->second);
         m_contexts.erase(it);
-        return true;
     }
-    return false;
+    return true;
 }
 
 bool EglDisplay::removeContext(ContextPtr ctx) {
-    gfxstream::base::AutoLock mutex(m_lock);
+    ContextPtr removed;
+    {
+        gfxstream::base::AutoLock mutex(m_lock);
 
-    ContextsHndlMap::iterator it;
-    for(it = m_contexts.begin(); it != m_contexts.end();++it) {
-        if((*it).second.get() == ctx.get()){
-            break;
+        ContextsHndlMap::iterator it;
+        for (it = m_contexts.begin(); it != m_contexts.end(); ++it) {
+            if ((*it).second.get() == ctx.get()) {
+                break;
+            }
         }
-    }
-    if(it != m_contexts.end()) {
+        if (it == m_contexts.end()) {
+            return false;
+        }
+        removed = std::move(it->second);
         m_contexts.erase(it);
-        return true;
     }
-    return false;
+    return true;
 }
 
 EglConfig* EglDisplay::getConfig(EGLint id) const {

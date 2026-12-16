@@ -146,6 +146,14 @@ static const char* kGLES2LibName = "libGLESv2.dylib";
       EGLContext ctx, EGLenum target, EGLClientBuffer buffer,                  \
       const EGLint *attrib_list))                                              \
     X(EGLBoolean, eglDestroyImageKHR, (EGLDisplay dpy, EGLImage image))        \
+    X(EGLSyncKHR, eglCreateSyncKHR, (EGLDisplay dpy, EGLenum type,             \
+      const EGLint *attrib_list))                                              \
+    X(EGLBoolean, eglDestroySyncKHR, (EGLDisplay dpy, EGLSyncKHR sync))        \
+    X(EGLint, eglClientWaitSyncKHR, (EGLDisplay dpy, EGLSyncKHR sync,          \
+      EGLint flags, EGLTimeKHR timeout))                                       \
+    X(EGLint, eglWaitSyncKHR, (EGLDisplay dpy, EGLSyncKHR sync, EGLint flags)) \
+    X(EGLBoolean, eglGetSyncAttribKHR, (EGLDisplay dpy, EGLSyncKHR sync,       \
+      EGLint attribute, EGLint *value))                                        \
     X(EGLImage, eglCreateImage, (EGLDisplay dpy,                               \
       EGLContext ctx, EGLenum target, EGLClientBuffer buffer,                  \
       const EGLAttrib *attrib_list))                                           \
@@ -359,6 +367,27 @@ public:
     virtual EGLBoolean destroyImageKHR(
             EGLDisplay dpy,
             EGLImage image);
+    EGLSyncKHR createSyncKHR(
+            EGLDisplay dpy,
+            EGLenum type,
+            const EGLint* attrib_list) override;
+    EGLBoolean destroySyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync) override;
+    EGLint clientWaitSyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint flags,
+            EGLTimeKHR timeout) override;
+    EGLint waitSyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint flags) override;
+    EGLBoolean getSyncAttribKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint attribute,
+            EGLint* value) override;
     virtual EGLDisplay getNative();
     void queryConfigs(int renderableType,
                       AddConfigCallback* addConfigFunc,
@@ -367,6 +396,23 @@ public:
         mDispatcher.ensureThreadInitialized();
         const char* exts = mDispatcher.eglQueryString(mDisplay, EGL_EXTENSIONS);
         return exts != nullptr && HasExtension(exts, "EGL_KHR_no_config_context");
+    }
+    bool supportsIsolatedShareGroups() override {
+        if (mDisplay == EGL_NO_DISPLAY || mClientExts.empty()) {
+            return false;
+        }
+        const char* exts = mClientExts.c_str();
+        return HasExtension(exts, "EGL_KHR_image_base") &&
+               HasExtension(exts, "EGL_KHR_gl_texture_2D_image") &&
+               HasExtension(exts, "EGL_KHR_fence_sync") &&
+               HasExtension(exts, "EGL_KHR_wait_sync") &&
+               mDispatcher.eglCreateImageKHR != nullptr &&
+               mDispatcher.eglDestroyImageKHR != nullptr &&
+               mDispatcher.eglCreateSyncKHR != nullptr &&
+               mDispatcher.eglDestroySyncKHR != nullptr &&
+               mDispatcher.eglClientWaitSyncKHR != nullptr &&
+               mDispatcher.eglWaitSyncKHR != nullptr &&
+               mDispatcher.eglGetSyncAttribKHR != nullptr;
     }
     virtual std::shared_ptr<Context>
     createContext(EGLint profileMask,
@@ -604,6 +650,62 @@ EGLBoolean EglOsEglDisplay::destroyImageKHR(
     } else {
         return EGL_FALSE;
     }
+}
+
+EGLSyncKHR EglOsEglDisplay::createSyncKHR(
+        EGLDisplay dpy,
+        EGLenum type,
+        const EGLint* attrib_list) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglCreateSyncKHR) {
+        return mDispatcher.eglCreateSyncKHR(dpy, type, attrib_list);
+    }
+    return EGL_NO_SYNC_KHR;
+}
+
+EGLBoolean EglOsEglDisplay::destroySyncKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglDestroySyncKHR) {
+        return mDispatcher.eglDestroySyncKHR(dpy, sync);
+    }
+    return EGL_FALSE;
+}
+
+EGLint EglOsEglDisplay::clientWaitSyncKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync,
+        EGLint flags,
+        EGLTimeKHR timeout) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglClientWaitSyncKHR) {
+        return mDispatcher.eglClientWaitSyncKHR(dpy, sync, flags, timeout);
+    }
+    return EGL_FALSE;
+}
+
+EGLint EglOsEglDisplay::waitSyncKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync,
+        EGLint flags) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglWaitSyncKHR) {
+        return mDispatcher.eglWaitSyncKHR(dpy, sync, flags);
+    }
+    return EGL_FALSE;
+}
+
+EGLBoolean EglOsEglDisplay::getSyncAttribKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync,
+        EGLint attribute,
+        EGLint* value) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglGetSyncAttribKHR) {
+        return mDispatcher.eglGetSyncAttribKHR(dpy, sync, attribute, value);
+    }
+    return EGL_FALSE;
 }
 
 EGLDisplay EglOsEglDisplay::getNative() {

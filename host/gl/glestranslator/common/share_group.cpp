@@ -131,6 +131,70 @@ bool ShareGroup::needRestore() {
     return m_needLoadRestore;
 }
 
+void ShareGroup::queueDeferredRboDelete(GLuint colorRbo, GLuint depthRbo) {
+    if (!colorRbo && !depthRbo) {
+        return;
+    }
+    gfxstream::base::AutoLock lock(m_deferredRboLock);
+    if (colorRbo) {
+        m_deferredRboDeletes.push_back(colorRbo);
+    }
+    if (depthRbo) {
+        m_deferredRboDeletes.push_back(depthRbo);
+    }
+}
+
+std::vector<GLuint> ShareGroup::takeDeferredRboDeletes() {
+    std::vector<GLuint> pending;
+    gfxstream::base::AutoLock lock(m_deferredRboLock);
+    pending.swap(m_deferredRboDeletes);
+    return pending;
+}
+
+void* ShareGroup::createGuestSync(void* hostSync) {
+    gfxstream::base::AutoLock lock(m_syncLock);
+    void* guestSync = reinterpret_cast<void*>(static_cast<uintptr_t>(m_nextGuestSyncId));
+    m_nextGuestSyncId++;
+    if (!m_nextGuestSyncId) {
+        m_nextGuestSyncId = 0x1000;
+    }
+    m_guestSyncs[guestSync] = hostSync;
+    return guestSync;
+}
+
+void* ShareGroup::lookupGuestSync(void* guestSync, bool* found) {
+    gfxstream::base::AutoLock lock(m_syncLock);
+    auto it = m_guestSyncs.find(guestSync);
+    if (it == m_guestSyncs.end()) {
+        *found = false;
+        return nullptr;
+    }
+    *found = true;
+    return it->second;
+}
+
+void* ShareGroup::removeGuestSync(void* guestSync, bool* found) {
+    if (!guestSync) {
+        *found = true;
+        return nullptr;
+    }
+    gfxstream::base::AutoLock lock(m_syncLock);
+    auto it = m_guestSyncs.find(guestSync);
+    if (it == m_guestSyncs.end()) {
+        *found = false;
+        return nullptr;
+    }
+    void* hostSync = it->second;
+    m_guestSyncs.erase(it);
+    *found = true;
+    return hostSync;
+}
+
+bool ShareGroup::isGuestSync(void* guestSync) {
+    gfxstream::base::AutoLock lock(m_syncLock);
+    return m_guestSyncs.find(guestSync) != m_guestSyncs.end();
+}
+
 void ShareGroup::lockObjectData() {
     while (m_objectsDataLock.test_and_set(std::memory_order_acquire)) {
         ;
@@ -386,11 +450,9 @@ ObjectNameManager::ObjectNameManager(GlobalNameSpace *globalNameSpace) :
     m_globalNameSpace(globalNameSpace) {}
 
 ShareGroupPtr
-ObjectNameManager::createShareGroup(void *p_groupName, uint64_t sharedGroupID,
+ObjectNameManager::createShareGroupLocked(void *p_groupName, uint64_t sharedGroupID,
         gfxstream::Stream* stream, const ObjectData::loadObject_t& loadObject)
 {
-    gfxstream::base::AutoLock lock(m_lock);
-
     ShareGroupPtr& shareGroupReturn = m_groups[p_groupName];
     if (!shareGroupReturn) {
         if (!sharedGroupID) {
@@ -417,6 +479,14 @@ ObjectNameManager::createShareGroup(void *p_groupName, uint64_t sharedGroupID,
 }
 
 ShareGroupPtr
+ObjectNameManager::createShareGroup(void *p_groupName, uint64_t sharedGroupID,
+        gfxstream::Stream* stream, const ObjectData::loadObject_t& loadObject)
+{
+    gfxstream::base::AutoLock lock(m_lock);
+    return createShareGroupLocked(p_groupName, sharedGroupID, stream, loadObject);
+}
+
+ShareGroupPtr
 ObjectNameManager::getShareGroup(void *p_groupName)
 {
     gfxstream::base::AutoLock lock(m_lock);
@@ -432,11 +502,9 @@ ObjectNameManager::getShareGroup(void *p_groupName)
 }
 
 ShareGroupPtr
-ObjectNameManager::attachShareGroup(void *p_groupName,
-                                    void *p_existingGroupName)
+ObjectNameManager::attachShareGroupLocked(void *p_groupName,
+                                          void *p_existingGroupName)
 {
-    gfxstream::base::AutoLock lock(m_lock);
-
     ShareGroupsMap::iterator s( m_groups.find(p_existingGroupName) );
     if (s == m_groups.end()) {
         // ShareGroup is not found !!!
@@ -451,9 +519,18 @@ ObjectNameManager::attachShareGroup(void *p_groupName,
     return shareGroupReturn;
 }
 
+ShareGroupPtr
+ObjectNameManager::attachShareGroup(void *p_groupName,
+                                    void *p_existingGroupName)
+{
+    gfxstream::base::AutoLock lock(m_lock);
+    return attachShareGroupLocked(p_groupName, p_existingGroupName);
+}
+
 ShareGroupPtr ObjectNameManager::attachOrCreateShareGroup(void *p_groupName,
         uint64_t p_existingGroupID, gfxstream::Stream* stream,
         const ObjectData::loadObject_t& loadObject) {
+    gfxstream::base::AutoLock lock(m_lock);
     assert(m_groups.find(p_groupName) == m_groups.end());
     ShareGroupsMap::iterator ite = p_existingGroupID ? m_groups.begin()
                                                      : m_groups.end();
@@ -461,10 +538,10 @@ ShareGroupPtr ObjectNameManager::attachOrCreateShareGroup(void *p_groupName,
         ++ite;
     }
     if (ite == m_groups.end()) {
-        return createShareGroup(p_groupName, p_existingGroupID, stream,
-                                loadObject);
+        return createShareGroupLocked(p_groupName, p_existingGroupID, stream,
+                                      loadObject);
     } else {
-        return attachShareGroup(p_groupName, ite->first);
+        return attachShareGroupLocked(p_groupName, ite->first);
     }
 }
 
@@ -474,7 +551,12 @@ ObjectNameManager::deleteShareGroup(void *p_groupName)
     gfxstream::base::AutoLock lock(m_lock);
     auto sharedGroup = m_groups.find(p_groupName);
     if (sharedGroup == m_groups.end()) return;
-    m_usedSharedGroupIDs.erase(sharedGroup->second->getId());
+    // Erase a single multiset entry matching this attachment so sibling
+    // contexts in the same share group retain their ID reservation.
+    auto idIt = m_usedSharedGroupIDs.find(sharedGroup->second->getId());
+    if (idIt != m_usedSharedGroupIDs.end()) {
+        m_usedSharedGroupIDs.erase(idIt);
+    }
     m_groups.erase(sharedGroup);
 }
 
@@ -482,6 +564,20 @@ void *ObjectNameManager::getGlobalContext()
 {
     gfxstream::base::AutoLock lock(m_lock);
     return m_groups.empty() ? nullptr : m_groups.begin()->first;
+}
+
+void *ObjectNameManager::getContextForShareGroup(uint64_t shareGroupId)
+{
+    if (!shareGroupId) {
+        return nullptr;
+    }
+    gfxstream::base::AutoLock lock(m_lock);
+    for (const auto& entry : m_groups) {
+        if (entry.second && entry.second->getId() == shareGroupId) {
+            return entry.first;
+        }
+    }
+    return nullptr;
 }
 
 void ObjectNameManager::preSave() {
