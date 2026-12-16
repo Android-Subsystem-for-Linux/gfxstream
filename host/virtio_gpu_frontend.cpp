@@ -170,8 +170,9 @@ VirtioGpuTimelines::FenceCompletionCallback VirtioGpuFrontend::getFenceCompletio
     };
 }
 
-int VirtioGpuFrontend::destroyContextLocked(VirtioGpuCtxId contextId,
-                                            std::optional<VirtioGpuContext>* removedContext) {
+int VirtioGpuFrontend::destroyContextLocked(
+    VirtioGpuCtxId contextId, std::optional<VirtioGpuContext>* removedContext,
+    std::vector<std::shared_ptr<RingBlob>>* retainedRingBlobs) {
     GFXSTREAM_DEBUG("ctxid: %u", contextId);
 
     auto contextIt = mContexts.find(contextId);
@@ -179,23 +180,42 @@ int VirtioGpuFrontend::destroyContextLocked(VirtioGpuCtxId contextId,
         GFXSTREAM_ERROR("failed to destroy context %d: context not found", contextId);
         return -EINVAL;
     }
-    *removedContext = std::move(contextIt->second);
+    auto& context = contextIt->second;
+    if (retainedRingBlobs) {
+        retainedRingBlobs->reserve(context.AsgInstances().size());
+        for (const auto& [resourceId, _] : context.AsgInstances()) {
+            auto resourceIt = mResources.find(resourceId);
+            if (resourceIt != mResources.end()) {
+                if (auto ringBlob = resourceIt->second.ShareRingBlob()) {
+                    retainedRingBlobs->push_back(std::move(ringBlob));
+                }
+            }
+        }
+    }
+    for (const VirtioGpuResourceId resourceId : context.GetAttachedResources()) {
+        auto resourceIt = mResources.find(resourceId);
+        if (resourceIt != mResources.end()) {
+            resourceIt->second.DetachFromContext(contextId);
+        }
+    }
+    *removedContext = std::move(context);
     mContexts.erase(contextIt);
     return 0;
 }
 
 int VirtioGpuFrontend::destroyContext(VirtioGpuCtxId contextId) {
     std::optional<VirtioGpuContext> removed;
+    std::vector<std::shared_ptr<RingBlob>> retainedRingBlobs;
     {
         std::unique_lock<std::shared_mutex> lock(mStateMutex);
-        int ret = destroyContextLocked(contextId, &removed);
+        int ret = destroyContextLocked(contextId, &removed, &retainedRingBlobs);
         if (ret != 0) {
             return ret;
         }
     }
-    // Destroy and drop VirtioGpuContext outside mStateMutex so Close() and
-    // ~RenderChannelImpl() (which waits for RenderThread exit) never block
-    // concurrent frontend operations or deadlock on mStateMutex.
+    // Destroy and drop VirtioGpuContext outside mStateMutex while keeping ASG
+    // ring blobs mapped so a concurrent unrefResource() cannot unmap shared
+    // memory before RenderThread exits.
     if (removed) {
         removed->Destroy(get_gfxstream_address_space_ops());
     }
