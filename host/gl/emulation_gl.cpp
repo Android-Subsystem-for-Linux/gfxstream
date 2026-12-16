@@ -706,9 +706,13 @@ std::string EmulationGl::getEglString(EGLenum name) {
     }
 
     std::string eglStr(str);
-    if ((mGlesDispatchMaxVersion >= GLES_DISPATCH_MAX_VERSION_3_0) &&
+    if (name == EGL_EXTENSIONS &&
+        (mGlesDispatchMaxVersion >= GLES_DISPATCH_MAX_VERSION_3_0) &&
         mFeatures.GlesDynamicVersion.enabled() &&
         eglStr.find("EGL_KHR_create_context") == std::string::npos) {
+        if (!eglStr.empty() && eglStr.back() != ' ') {
+            eglStr += ' ';
+        }
         eglStr += "EGL_KHR_create_context ";
     }
 
@@ -852,6 +856,8 @@ std::unique_ptr<ColorBufferGl> EmulationGl::loadColorBuffer(gfxstream::Stream* s
                                  mPixelReadFormats);
 }
 
+constexpr uint32_t kNoConfigContextIndex = UINT32_MAX;
+
 std::unique_ptr<EmulatedEglContext> EmulationGl::createEmulatedEglContextImpl(
     uint32_t emulatedEglConfigIndex, const EmulatedEglContext* sharedContext, GLESApi api,
     HandleType handle) {
@@ -860,13 +866,16 @@ std::unique_ptr<EmulatedEglContext> EmulationGl::createEmulatedEglContextImpl(
         return nullptr;
     }
 
-    const EmulatedEglConfig* emulatedEglConfig = mEmulatedEglConfigs->get(emulatedEglConfigIndex);
-    if (!emulatedEglConfig) {
-        GFXSTREAM_ERROR("Failed to find emulated EGL config %d", emulatedEglConfigIndex);
-        return nullptr;
+    EGLConfig config = EGL_NO_CONFIG;
+    if (emulatedEglConfigIndex != kNoConfigContextIndex) {
+        const EmulatedEglConfig* emulatedEglConfig =
+            mEmulatedEglConfigs->get(emulatedEglConfigIndex);
+        if (!emulatedEglConfig) {
+            GFXSTREAM_ERROR("Failed to find emulated EGL config %d", emulatedEglConfigIndex);
+            return nullptr;
+        }
+        config = emulatedEglConfig->getHostEglConfig();
     }
-
-    EGLConfig config = emulatedEglConfig->getHostEglConfig();
     EGLContext share = sharedContext ? sharedContext->getEGLContext() : EGL_NO_CONTEXT;
 
     return EmulatedEglContext::create(mEglDisplay, config, share, handle, api);
