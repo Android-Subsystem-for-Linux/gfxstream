@@ -26,6 +26,8 @@
 #include <map>
 #include <memory>
 #include <string>
+
+#include "gfxstream/guest/SharedGroupThreadTracker.h"
 #include <vector>
 
 #include "IndexRangeCache.h"
@@ -182,11 +184,16 @@ private:
     void unrefShaderDataLocked(GLuint shader);
 
     uint32_t m_shaderProgramId;
+    SharedGroupThreadTracker m_threadTracker;
 
     ProgramData* getProgramDataLocked(GLuint program);
 public:
     GLSharedGroup();
     ~GLSharedGroup();
+
+    void noteThread(uint64_t threadId) { m_threadTracker.noteThread(threadId); }
+
+    bool isMultiThreaded() const { return m_threadTracker.isMultiThreaded(); }
     bool isShaderOrProgramObject(GLuint obj);
     BufferData * getBufferData(GLuint bufferId);
     SharedTextureDataMap* getTextureData();

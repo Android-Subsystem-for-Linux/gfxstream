@@ -55,7 +55,7 @@ class VirtioGpuResource {
 
     static std::optional<VirtioGpuResource> Create(
         const struct stream_renderer_resource_create_args* args, struct iovec* iov,
-        uint32_t num_iovs);
+        uint32_t num_iovs, bool allowGlOnlyRgbaAhb = false);
 
     static std::optional<VirtioGpuResource> Create(
         const gfxstream::host::FeatureSet& features, uint32_t pageSize, uint32_t contextId,
@@ -89,7 +89,7 @@ class VirtioGpuResource {
 
     int GetCaching(uint32_t* outHvaCaching) const;
 
-    void SetHostPipe(std::shared_ptr<VirtioGpuPipe> pipe) { mHostPipe = pipe; }
+    void SetHostPipe(std::shared_ptr<VirtioGpuPipe> pipe) { mHostPipe = std::move(pipe); }
 
     // Corresponds to Virtio GPU "TransferFromHost" commands and VMM requests to
     // copy into display buffers.
