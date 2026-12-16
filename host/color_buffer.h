@@ -57,7 +57,8 @@ class ColorBuffer : public IColorBuffer, public LazySnapshotObj<ColorBuffer> {
                                                GfxstreamFormat format,
                                                HandleType handle,
                                                Stream* stream = nullptr,
-                                               bool linear = false);
+                                               bool linear = false,
+                                               bool allowGlOnlyRgbaAhb = false);
 
     static std::shared_ptr<ColorBuffer> import(gl::EmulationGl* emulationGl,
                                                vk::VkEmulation* emulationVk,
