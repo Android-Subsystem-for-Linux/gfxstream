@@ -35,6 +35,7 @@ public:
             const GLint* length);
     const std::string& getOriginalSrc() const;
     const GLchar** parsedLines();
+    bool           wasRewrittenForGles2Gles() const { return m_rewrittenForGles2Gles; }
     void           clear();
     GLenum         getType();
 
@@ -87,5 +88,6 @@ private:
     ANGLEShaderParser::ShaderLinkInfo m_shaderLinkInfo;
 #endif
     bool        m_coreProfile = false;
+    bool        m_rewrittenForGles2Gles = false;
 };
 #endif
