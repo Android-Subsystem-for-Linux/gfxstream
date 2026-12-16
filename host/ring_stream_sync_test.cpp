@@ -421,6 +421,113 @@ TEST(RingStreamSyncTest, Type1ReadInvalidXferMidBatchCommitsPrecedingValidXfers)
     EXPECT_EQ(ring_buffer_available_read(guestCtx.to_host, nullptr), sizeof(asg_type1_xfer));
 }
 
+TEST(RingStreamSyncTest, AddressSpaceDeviceConcurrentPingDestroyAndPreSave) {
+    struct FakeConsumer {
+        std::atomic<bool> paused{false};
+        std::atomic<bool> exited{false};
+        std::atomic<uint32_t> wakeups{0};
+        std::thread worker;
+    };
+
+    ConsumerInterface iface = {};
+    iface.create = [](const AsgConsumerCreateInfo& info, gfxstream::Stream*) -> void* {
+        auto* c = new FakeConsumer();
+        c->worker = std::thread([c, callbacks = info.callbacks, ring = info.ring_storage]() {
+            while (true) {
+                const AsgOnUnavailableReadStatus st = callbacks.onUnavailableRead();
+                // Touch the external backing buffer while alive to verify destroy_handle
+                // never returns before the consumer thread joins.
+                volatile char probe = ring[0];
+                (void)probe;
+                if (st == AsgOnUnavailableReadStatus::kExit) {
+                    c->exited.store(true, std::memory_order_release);
+                    return;
+                }
+                if (st == AsgOnUnavailableReadStatus::kPauseForSnapshot) {
+                    c->paused.store(true, std::memory_order_release);
+                } else if (st == AsgOnUnavailableReadStatus::kResumeAfterSnapshot) {
+                    c->paused.store(false, std::memory_order_release);
+                } else if (st == AsgOnUnavailableReadStatus::kContinue) {
+                    c->wakeups.fetch_add(1, std::memory_order_relaxed);
+                }
+            }
+        });
+        return c;
+    };
+    iface.destroy = [](void* ptr) {
+        auto* c = static_cast<FakeConsumer*>(ptr);
+        if (c->worker.joinable()) {
+            c->worker.join();
+        }
+        EXPECT_TRUE(c->exited.load(std::memory_order_acquire));
+        delete c;
+    };
+    iface.preSave = [](void*) {};
+    iface.globalPreSave = []() {};
+    iface.save = [](void*, gfxstream::Stream*) {};
+    iface.globalPostSave = []() {};
+    iface.postSave = [](void*) {};
+    iface.postLoad = [](void*) {};
+    iface.globalPreLoad = []() {};
+    iface.reloadRingConfig = [](void*) {};
+    iface.waitForPause = [](void* ptr) -> bool {
+        auto* c = static_cast<FakeConsumer*>(ptr);
+        while (!c->paused.load(std::memory_order_acquire) &&
+               !c->exited.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        return c->paused.load(std::memory_order_acquire);
+    };
+    iface.cancelPreSave = [](void*) {};
+
+    AddressSpaceGraphicsContext::setConsumer(iface);
+    auto ops = GetAsgOperations();
+
+    std::vector<char> backing(kAsgConsumerRingStorageSize + kAsgWriteBufferSize, 0x2A);
+    const uint32_t handle = ops.gen_handle();
+    AddressSpaceCreateInfo createInfo = {};
+    createInfo.handle = handle;
+    createInfo.type = ADDRESS_SPACE_CONTEXT_TYPE_VIRTIO_GPU_GRAPHICS;
+    createInfo.createRenderThread = true;
+    createInfo.externalAddr = backing.data();
+    createInfo.externalAddrSize = backing.size();
+    ops.create_instance(createInfo);
+
+    std::atomic<bool> stopPinging{false};
+    std::vector<std::thread> pingers;
+    for (int t = 0; t < 4; ++t) {
+        pingers.emplace_back([&, handle]() {
+            while (!stopPinging.load(std::memory_order_acquire)) {
+                AddressSpaceDevicePingInfo ping = {};
+                ping.metadata = ASG_NOTIFY_AVAILABLE;
+                ops.ping_at_hva(handle, &ping);
+            }
+        });
+    }
+
+    for (int i = 0; i < 5; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        ASSERT_EQ(gfxstream_address_space_pre_save(), 0);
+        ASSERT_EQ(gfxstream_address_space_post_save(), 0);
+    }
+
+    // Destroy the handle while all 4 ping threads keep hammering it; consumer
+    // destruction must finish synchronously before destroy_handle returns so
+    // clearing `backing` cannot UAF.
+    ops.destroy_handle(handle);
+    backing.clear();
+    backing.shrink_to_fit();
+
+    // Keep pinging the destroyed handle briefly to verify mContexts.find() does
+    // not insert an empty entry or abort.
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    stopPinging.store(true, std::memory_order_release);
+    for (auto& th : pingers) {
+        th.join();
+    }
+    ops.clear();
+}
+
 }  // namespace
 }  // namespace host
 }  // namespace gfxstream
