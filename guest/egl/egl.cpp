@@ -1284,33 +1284,35 @@ EGLSurface eglCreatePbufferSurface(EGLDisplay dpy, EGLConfig config, const EGLin
     int32_t h = 0;
     EGLint texFormat = EGL_NO_TEXTURE;
     EGLint texTarget = EGL_NO_TEXTURE;
-    while (attrib_list[0] != EGL_NONE) {
-        switch (attrib_list[0]) {
-            case EGL_WIDTH:
-                w = attrib_list[1];
-                if (w < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
-                break;
-            case EGL_HEIGHT:
-                h = attrib_list[1];
-                if (h < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
-                break;
-            case EGL_TEXTURE_FORMAT:
-                texFormat = attrib_list[1];
-                break;
-            case EGL_TEXTURE_TARGET:
-                texTarget = attrib_list[1];
-                break;
-            // the followings are not supported
-            case EGL_LARGEST_PBUFFER:
-            case EGL_MIPMAP_TEXTURE:
-            case EGL_VG_ALPHA_FORMAT:
-            case EGL_VG_COLORSPACE:
-                break;
-            default:
-                GFXSTREAM_ERROR("Unknown attribute: 0x%x", attrib_list[0]);
-                setErrorReturn(EGL_BAD_ATTRIBUTE, EGL_NO_SURFACE);
-        };
-        attrib_list+=2;
+    if (attrib_list) {
+        while (attrib_list[0] != EGL_NONE) {
+            switch (attrib_list[0]) {
+                case EGL_WIDTH:
+                    w = attrib_list[1];
+                    if (w < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
+                    break;
+                case EGL_HEIGHT:
+                    h = attrib_list[1];
+                    if (h < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
+                    break;
+                case EGL_TEXTURE_FORMAT:
+                    texFormat = attrib_list[1];
+                    break;
+                case EGL_TEXTURE_TARGET:
+                    texTarget = attrib_list[1];
+                    break;
+                // the followings are not supported
+                case EGL_LARGEST_PBUFFER:
+                case EGL_MIPMAP_TEXTURE:
+                case EGL_VG_ALPHA_FORMAT:
+                case EGL_VG_COLORSPACE:
+                    break;
+                default:
+                    GFXSTREAM_ERROR("Unknown attribute: 0x%x", attrib_list[0]);
+                    setErrorReturn(EGL_BAD_ATTRIBUTE, EGL_NO_SURFACE);
+            };
+            attrib_list+=2;
+        }
     }
     if (((texFormat == EGL_NO_TEXTURE)&&(texTarget != EGL_NO_TEXTURE)) ||
         ((texFormat != EGL_NO_TEXTURE)&&(texTarget == EGL_NO_TEXTURE))) {
@@ -2352,7 +2354,7 @@ EGLBoolean eglDestroyImageKHR(EGLDisplay dpy, EGLImageKHR img)
 EGLSyncKHR eglCreateSyncKHR(EGLDisplay dpy, EGLenum type,
         const EGLint *attrib_list)
 {
-    VALIDATE_DISPLAY(dpy, EGL_NO_SYNC_KHR);
+    VALIDATE_DISPLAY_INIT(dpy, EGL_NO_SYNC_KHR);
     DPRINT("type for eglCreateSyncKHR: 0x%x", type);
 
     DEFINE_HOST_CONNECTION;
@@ -2467,7 +2469,7 @@ EGLSyncKHR eglCreateSyncKHR(EGLDisplay dpy, EGLenum type,
 
 EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
 {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     if (!eglsync) {
         GFXSTREAM_ERROR("Null sync object!");
@@ -2499,7 +2501,7 @@ EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
 EGLint eglClientWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags,
         EGLTimeKHR timeout)
 {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     if (!eglsync) {
         GFXSTREAM_ERROR("Null sync object!");
@@ -2520,25 +2522,16 @@ EGLint eglClientWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags,
     } else {
         retval = EGL_CONDITION_SATISFIED_KHR;
     }
-    EGLint res_status;
-    switch (sync->type) {
-        case EGL_SYNC_FENCE_KHR:
-            res_status = EGL_SIGNALED_KHR;
-            break;
-        case EGL_SYNC_NATIVE_FENCE_ANDROID:
-            res_status = EGL_SYNC_NATIVE_FENCE_SIGNALED_ANDROID;
-            break;
-        default:
-            res_status = EGL_SIGNALED_KHR;
+    if (retval == EGL_CONDITION_SATISFIED_KHR) {
+        sync->status = EGL_SIGNALED_KHR;
     }
-    sync->status = res_status;
     return retval;
 }
 
 EGLBoolean eglGetSyncAttribKHR(EGLDisplay dpy, EGLSyncKHR eglsync,
         EGLint attribute, EGLint *value)
 {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     EGLSync_t* sync = (EGLSync_t*)eglsync;
 
@@ -2571,7 +2564,9 @@ EGLBoolean eglGetSyncAttribKHR(EGLDisplay dpy, EGLSyncKHR eglsync,
         }
     }
     case EGL_SYNC_CONDITION_KHR:
-        *value = EGL_SYNC_PRIOR_COMMANDS_COMPLETE_KHR;
+        *value = (sync->type == EGL_SYNC_NATIVE_FENCE_ANDROID)
+            ? EGL_SYNC_NATIVE_FENCE_SIGNALED_ANDROID
+            : EGL_SYNC_PRIOR_COMMANDS_COMPLETE_KHR;
         return EGL_TRUE;
     default:
         setErrorReturn(EGL_BAD_ATTRIBUTE, EGL_FALSE);
@@ -2593,7 +2588,7 @@ int eglDupNativeFenceFDANDROID(EGLDisplay dpy, EGLSyncKHR eglsync) {
 }
 
 EGLint eglWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags) {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     if (!eglsync) {
         GFXSTREAM_ERROR("Null sync object!");
