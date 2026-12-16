@@ -158,7 +158,8 @@ class FrameBuffer : public gfxstream::base::EventNotificationSupport<FrameBuffer
     // virtio-gpu's RESOURCE_CREATE ioctl.
     // Returns true on success, false otherwise.
     bool createColorBufferWithResourceHandle(int p_width, int p_height, GfxstreamFormat format,
-                                             HandleType handle, bool linear = false);
+                                             HandleType handle, bool linear = false,
+                                             bool requireVulkanBacking = false);
 
     bool createColorBufferWithResourceHandleDeprecated(int width, int height, GLenum internalFormat,
                                                        FrameworkFormat frameworkFormat,

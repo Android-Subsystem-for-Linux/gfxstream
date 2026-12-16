@@ -35,6 +35,7 @@
 #endif
 
 #include <cmath>
+#include <limits>
 #include <glm/gtc/type_ptr.hpp>
 
 #include "OpenGLESDispatch/DispatchTables.h"
@@ -355,16 +356,30 @@ std::unique_ptr<ColorBufferGl> ColorBufferGl::create(
     s_gles2.glGetIntegerv(GL_UNPACK_ALIGNMENT, &prevUnpackAlignment);
     s_gles2.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 
+    GLenum placeholderInternalFormat = formatOpenglParams.internalFormat;
+    GLenum placeholderPixelComponents = formatOpenglParams.pixelDataComponents;
+    GLenum placeholderPixelType = formatOpenglParams.pixelDataType;
+#ifdef __ANDROID__
+    // Native Android EGL drivers reject eglCreateImageKHR(EGL_GL_TEXTURE_2D_KHR)
+    // on GL_BGRA8_EXT textures. Use standard GL_RGBA8/GL_RGBA for placeholder
+    // textures (m_tex and m_blitTex); real AHB backing is imported separately.
+    if (format == GfxstreamFormat::B8G8R8A8_UNORM) {
+        placeholderInternalFormat = GL_RGBA8;
+        placeholderPixelComponents = GL_RGBA;
+        placeholderPixelType = GL_UNSIGNED_BYTE;
+    }
+#endif
+
     s_gles2.glGenTextures(1, &cb->m_tex);
     s_gles2.glBindTexture(GL_TEXTURE_2D, cb->m_tex);
     s_gles2.glTexImage2D(GL_TEXTURE_2D,
                          /*level=*/0,
-                         /*internalFormat=*/formatOpenglParams.internalFormat,
+                         /*internalFormat=*/placeholderInternalFormat,
                          p_width,
                          p_height,
                          /*border=*/0,
-                         formatOpenglParams.pixelDataComponents,
-                         formatOpenglParams.pixelDataType,
+                         placeholderPixelComponents,
+                         placeholderPixelType,
                          /*pixel data=*/nullptr);
     s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -384,12 +399,12 @@ std::unique_ptr<ColorBufferGl> ColorBufferGl::create(
     s_gles2.glBindTexture(GL_TEXTURE_2D, cb->m_blitTex);
     s_gles2.glTexImage2D(GL_TEXTURE_2D,
                          /*level=*/0,
-                         /*internalFormat=*/formatOpenglParams.internalFormat,
+                         /*internalFormat=*/placeholderInternalFormat,
                          p_width,
                          p_height,
                          /*border=*/0,
-                         formatOpenglParams.pixelDataComponents,
-                         formatOpenglParams.pixelDataType,
+                         placeholderPixelComponents,
+                         placeholderPixelType,
                          /*pixel data=*/nullptr);
     s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -485,7 +500,7 @@ ColorBufferGl::~ColorBufferGl() {
 
 
 static void convertRgbaPixels(void* dst, const void* src, uint32_t w, uint32_t h, GfxstreamFormat format) {
-    const size_t pixelCount = w * h;
+    const size_t pixelCount = static_cast<size_t>(w) * static_cast<size_t>(h);
     const uint32_t* srcPixels = reinterpret_cast<const uint32_t*>(src);
 
     if (format == GfxstreamFormat::R8G8B8_UNORM) {
@@ -524,9 +539,11 @@ static void convertRgbaPixels(void* dst, const void* src, uint32_t w, uint32_t h
 }
 
 bool ColorBufferGl::isReadbackToFormatSupported(GfxstreamFormat outputFormat) {
-    auto colorBufferParamsOpt = GetFormatOpenglParameters(m_format);
+    const GfxstreamFormat sourceFormat =
+        m_ahbUsesRgbaBacking ? GfxstreamFormat::R8G8B8A8_UNORM : m_format;
+    auto colorBufferParamsOpt = GetFormatOpenglParameters(sourceFormat);
     if (!colorBufferParamsOpt) {
-        const std::string formatString = ToString(m_format);
+        const std::string formatString = ToString(sourceFormat);
         GFXSTREAM_ERROR(
             "ColorBufferGl::isReadbackToFormatSupported(source:%s): source format unsupported.",
             formatString.c_str());
@@ -540,7 +557,7 @@ bool ColorBufferGl::isReadbackToFormatSupported(GfxstreamFormat outputFormat) {
         GFXSTREAM_ERROR(
             "ColorBufferGl::isReadbackToFormatSupported(source:%s, output:%s): output format "
             "unsupported.",
-            ToString(m_format).c_str(), formatString.c_str());
+            ToString(sourceFormat).c_str(), formatString.c_str());
         return false;
     }
     const FormatOpenglParams& outputParams = *outputParamsOpt;
@@ -571,7 +588,13 @@ bool ColorBufferGl::readPixels(int x, int y, int width, int height, GfxstreamFor
     }
     const FormatOpenglParams& formatParams = *formatParamsOpt;
 
-    uint32_t sizeNeeded = width * height * formatParams.bpp;
+    if (width < 0 || height < 0) {
+        GFXSTREAM_ERROR("Invalid dimensions (%d x %d) for glReadPixels().", width, height);
+        return false;
+    }
+
+    const uint64_t sizeNeeded =
+        static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * formatParams.bpp;
     if (pixelsSize < sizeNeeded) {
         GFXSTREAM_ERROR("Insufficiently sized buffer for glReadPixels().");
         return false;
@@ -589,7 +612,9 @@ bool ColorBufferGl::readPixels(int x, int y, int width, int height, GfxstreamFor
     s_gles2.glGetIntegerv(GL_PACK_ALIGNMENT, &prevAlignment);
     s_gles2.glPixelStorei(GL_PACK_ALIGNMENT, 1);
 
-    if (isReadbackToFormatSupported(pixelFormat)) {
+    const bool forceSwBgraReadback =
+        m_ahbUsesRgbaBacking && pixelFormat == GfxstreamFormat::B8G8R8A8_UNORM;
+    if (!forceSwBgraReadback && isReadbackToFormatSupported(pixelFormat)) {
         s_gles2.glReadPixels(x, y, width, height, formatParams.pixelDataComponents,
                              formatParams.pixelDataType, pixels);
     } else {
@@ -597,12 +622,15 @@ bool ColorBufferGl::readPixels(int x, int y, int width, int height, GfxstreamFor
         // support conversions from RGBA to some commonly requested formats.
         if (pixelFormat == GfxstreamFormat::R5G6B5_UNORM ||
             pixelFormat == GfxstreamFormat::R8G8B8_UNORM) {
-            std::vector<uint8_t> tmpPixels(width * height * 4);
+            std::vector<uint8_t> tmpPixels(static_cast<size_t>(width) *
+                                           static_cast<size_t>(height) * 4);
             s_gles2.glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, tmpPixels.data());
-            convertRgbaPixels(pixels, tmpPixels.data(), width, height, pixelFormat);
+            convertRgbaPixels(pixels, tmpPixels.data(), static_cast<uint32_t>(width),
+                              static_cast<uint32_t>(height), pixelFormat);
         } else if (pixelFormat == GfxstreamFormat::B8G8R8A8_UNORM) {
             s_gles2.glReadPixels(x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-            convertRgbaPixels(pixels, pixels, width, height, pixelFormat);
+            convertRgbaPixels(pixels, pixels, static_cast<uint32_t>(width),
+                              static_cast<uint32_t>(height), pixelFormat);
         } else {
             GFXSTREAM_ERROR(
                 "UNIMPLEMENTED: GLES driver doesn't support readback for "
@@ -670,20 +698,30 @@ bool ColorBufferGl::readPixelsScaled(int width, int height, int rotation, const 
             (get_gfxstream_renderer() == SELECTED_RENDERER_SWIFTSHADER_INDIRECT ||
              get_gfxstream_renderer() == SELECTED_RENDERER_LAVAPIPE ||
              get_gfxstream_renderer() == SELECTED_RENDERER_ANGLE_INDIRECT);
+        const bool needSwBgraReadback =
+            m_ahbUsesRgbaBacking && pixelsFormat == GfxstreamFormat::B8G8R8A8_UNORM;
         std::vector<uint8_t> tmpPixels;
         void* readPixelsDst = pixels;
+        GLenum readComponents = pixelDataComponents;
         if (needConvert4To3Channel) {
             tmpPixels.resize((uint64_t)width * (uint64_t)height * 4);
+            readComponents = GL_RGBA;
             pixelDataComponents = GL_RGBA;
             readPixelsDst = tmpPixels.data();
+        } else if (needSwBgraReadback) {
+            readComponents = GL_RGBA;
         }
         if (useSnipping) {
             s_gles2.glReadPixels(rect.pos.x, rect.pos.y, rect.size.w,
-                                 rect.size.h, pixelDataComponents, pixelDataType, readPixelsDst);
+                                 rect.size.h, readComponents, pixelDataType, readPixelsDst);
             width = rect.size.w;
             height = rect.size.h;
         } else {
-            s_gles2.glReadPixels(0, 0, width, height, pixelDataComponents, pixelDataType, readPixelsDst);
+            s_gles2.glReadPixels(0, 0, width, height, readComponents, pixelDataType, readPixelsDst);
+        }
+        if (needSwBgraReadback) {
+            convertRgbaPixels(pixels, pixels, static_cast<uint32_t>(width),
+                              static_cast<uint32_t>(height), GfxstreamFormat::B8G8R8A8_UNORM);
         }
         glm::mat4 colorTransformMat = glm::mat4(1.0f);
         if (colorTransform.has_value()) {
@@ -792,6 +830,22 @@ void ColorBufferGl::reformat(GfxstreamFormat format) {
     }
     const FormatOpenglParams& formatOpenglParams = *formatOpenglParamsOpt;
 
+    // Keep an imported R8G8B8A8_UNORM AHB intact when toggling logical format
+    // between B8G8R8A8_UNORM and R8G8B8A8_UNORM; glTexImage2D would orphan it.
+    if (m_importedMemory &&
+        (format == GfxstreamFormat::B8G8R8A8_UNORM ||
+         format == GfxstreamFormat::R8G8B8A8_UNORM) &&
+        (m_ahbUsesRgbaBacking || m_format == GfxstreamFormat::R8G8B8A8_UNORM ||
+         m_format == GfxstreamFormat::R8G8B8X8_UNORM)) {
+        m_format = format;
+        m_ahbUsesRgbaBacking = (format == GfxstreamFormat::B8G8R8A8_UNORM);
+        m_numBytes = static_cast<size_t>(formatOpenglParams.bpp) * m_width * m_height;
+        return;
+    }
+
+    m_importedMemory = false;
+    m_ahbUsesRgbaBacking = false;
+
     s_gles2.glBindTexture(GL_TEXTURE_2D, m_tex);
     s_gles2.glTexImage2D(GL_TEXTURE_2D, 0,
                          formatOpenglParams.internalFormat, m_width, m_height,
@@ -808,6 +862,7 @@ void ColorBufferGl::reformat(GfxstreamFormat format) {
     // states that respecifying an image (i.e. glTexImage2D) will generally
     // result in orphaning of the EGL image.
     s_egl.eglDestroyImageKHR(m_display, m_eglImage);
+    m_sync = nullptr;
     m_eglImage = s_egl.eglCreateImageKHR(
             m_display, s_egl.eglGetCurrentContext(), EGL_GL_TEXTURE_2D_KHR,
             (EGLClientBuffer)SafePointerFromUInt(m_tex), NULL);
@@ -845,7 +900,15 @@ bool ColorBufferGl::subUpdate(int x, int y, int width, int height,
 
     if (m_needFormatCheck) {
         if (!isYuvColorBuffer && m_format != pixelsFormat) {
-            reformat(pixelsFormat);
+            const bool allowMetadataReformat =
+                !m_importedMemory ||
+                ((pixelsFormat == GfxstreamFormat::B8G8R8A8_UNORM ||
+                  pixelsFormat == GfxstreamFormat::R8G8B8A8_UNORM) &&
+                 (m_ahbUsesRgbaBacking || m_format == GfxstreamFormat::R8G8B8A8_UNORM ||
+                  m_format == GfxstreamFormat::R8G8B8X8_UNORM));
+            if (allowMetadataReformat) {
+                reformat(pixelsFormat);
+            }
         }
         m_needFormatCheck = false;
     }
@@ -881,9 +944,29 @@ bool ColorBufferGl::subUpdate(int x, int y, int width, int height,
 
         s_gles2.glBindTexture(GL_TEXTURE_2D, m_tex);
         s_gles2.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        s_gles2.glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height,
-                                formatOpenglParams.pixelDataComponents,
-                                formatOpenglParams.pixelDataType, pixels);
+        if (m_ahbUsesRgbaBacking && pixelsFormat == GfxstreamFormat::B8G8R8A8_UNORM) {
+            if (width < 0 || height < 0) {
+                GFXSTREAM_ERROR("ColorBufferGl::subUpdate invalid dimensions (%d x %d).", width,
+                                height);
+                return false;
+            }
+            const size_t w = static_cast<size_t>(width);
+            const size_t h = static_cast<size_t>(height);
+            if (w > 0 && h > (std::numeric_limits<size_t>::max() / 4) / w) {
+                GFXSTREAM_ERROR("ColorBufferGl::subUpdate buffer size overflow (%d x %d).", width,
+                                height);
+                return false;
+            }
+            std::vector<uint8_t> rgbaPixels(w * h * 4);
+            convertRgbaPixels(rgbaPixels.data(), pixels, static_cast<uint32_t>(width),
+                              static_cast<uint32_t>(height), GfxstreamFormat::B8G8R8A8_UNORM);
+            s_gles2.glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA,
+                                    GL_UNSIGNED_BYTE, rgbaPixels.data());
+        } else {
+            s_gles2.glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height,
+                                    formatOpenglParams.pixelDataComponents,
+                                    formatOpenglParams.pixelDataType, pixels);
+        }
     }
 
     if (m_fastBlitSupported) {
@@ -1054,9 +1137,15 @@ bool ColorBufferGl::blitFromCurrentReadBuffer() {
             }
         }
 
+        void* blitSync = s_egl.eglSetImageFenceANDROID(m_display, m_blitEGLImage);
+
         RecursiveScopedContextBind context(m_helper);
         if (!context.isOk()) {
             return false;
+        }
+
+        if (blitSync) {
+            s_egl.eglWaitImageFenceANDROID(m_display, blitSync);
         }
 
         if (!bindFbo(&m_fbo, m_tex, m_needFboReattach)) {
@@ -1189,9 +1278,13 @@ bool ColorBufferGl::readback(unsigned char* img, bool readbackBgra) {
         m_needFboReattach = false;
         // Flip the readback format if RED/BLUE components are swizzled.
         bool shouldReadbackBgra = m_BRSwizzle ? !readbackBgra : readbackBgra;
-        GLenum format = shouldReadbackBgra ? GL_BGRA_EXT : GL_RGBA;
-
-        s_gles2.glReadPixels(0, 0, m_width, m_height, format, GL_UNSIGNED_BYTE, img);
+        if (shouldReadbackBgra && m_ahbUsesRgbaBacking) {
+            s_gles2.glReadPixels(0, 0, m_width, m_height, GL_RGBA, GL_UNSIGNED_BYTE, img);
+            convertRgbaPixels(img, img, m_width, m_height, GfxstreamFormat::B8G8R8A8_UNORM);
+        } else {
+            GLenum format = shouldReadbackBgra ? GL_BGRA_EXT : GL_RGBA;
+            s_gles2.glReadPixels(0, 0, m_width, m_height, format, GL_UNSIGNED_BYTE, img);
+        }
         unbindFbo();
     }
     return true;
@@ -1207,11 +1300,34 @@ bool ColorBufferGl::readbackAsync(GLuint buffer, bool readbackBgra) {
 
     if (bindFbo(&m_fbo, m_tex, m_needFboReattach)) {
         m_needFboReattach = false;
-        s_gles2.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
         bool shouldReadbackBgra = m_BRSwizzle ? !readbackBgra : readbackBgra;
-        GLenum format = shouldReadbackBgra ? GL_BGRA_EXT : GL_RGBA;
-        s_gles2.glReadPixels(0, 0, m_width, m_height, format, m_asyncReadbackType, 0);
-        s_gles2.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        if (shouldReadbackBgra && m_ahbUsesRgbaBacking) {
+            const size_t w = static_cast<size_t>(m_width);
+            const size_t h = static_cast<size_t>(m_height);
+            if (w > 0 && h > (std::numeric_limits<size_t>::max() / 4) / w) {
+                unbindFbo();
+                return false;
+            }
+            GLint prevAlignment = 0;
+            s_gles2.glGetIntegerv(GL_PACK_ALIGNMENT, &prevAlignment);
+            s_gles2.glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            std::vector<uint8_t> tmpPixels(w * h * 4);
+            s_gles2.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+            s_gles2.glReadPixels(0, 0, m_width, m_height, GL_RGBA, GL_UNSIGNED_BYTE,
+                                 tmpPixels.data());
+            s_gles2.glPixelStorei(GL_PACK_ALIGNMENT, prevAlignment);
+            convertRgbaPixels(tmpPixels.data(), tmpPixels.data(), m_width, m_height,
+                              GfxstreamFormat::B8G8R8A8_UNORM);
+            s_gles2.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+            s_gles2.glBufferSubData(GL_PIXEL_PACK_BUFFER, 0,
+                                    static_cast<GLsizeiptr>(tmpPixels.size()), tmpPixels.data());
+            s_gles2.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        } else {
+            s_gles2.glBindBuffer(GL_PIXEL_PACK_BUFFER, buffer);
+            GLenum format = shouldReadbackBgra ? GL_BGRA_EXT : GL_RGBA;
+            s_gles2.glReadPixels(0, 0, m_width, m_height, format, m_asyncReadbackType, 0);
+            s_gles2.glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        }
         unbindFbo();
         s_gles2.glFlush();
     }
@@ -1367,6 +1483,7 @@ bool ColorBufferGl::importMemory(ManagedDescriptor externalDescriptor, uint64_t 
     s_gles2.glDeleteFramebuffers(1, &m_yuv_conversion_fbo);
     m_yuv_conversion_fbo = 0;
     s_egl.eglDestroyImageKHR(m_display, m_eglImage);
+    m_sync = nullptr;
 
     s_gles2.glGenTextures(1, &m_tex);
     s_gles2.glBindTexture(GL_TEXTURE_2D, m_tex);
@@ -1401,6 +1518,7 @@ bool ColorBufferGl::importMemory(ManagedDescriptor externalDescriptor, uint64_t 
     m_eglImage = s_egl.eglCreateImageKHR(
             m_display, s_egl.eglGetCurrentContext(), EGL_GL_TEXTURE_2D_KHR,
             (EGLClientBuffer)SafePointerFromUInt(m_tex), NULL);
+    m_ahbUsesRgbaBacking = false;
 
     replaceContents(prevContents.data(), prevContents.size());
 
@@ -1453,6 +1571,11 @@ bool ColorBufferGl::importAndroidHardwareBuffer(void* ahb) {
         return false;
     }
 
+    AHardwareBuffer_Desc ahbDesc = {};
+    AHardwareBuffer_describe(reinterpret_cast<const AHardwareBuffer*>(ahb), &ahbDesc);
+    const bool ahbIsRgba = ahbDesc.format == AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM ||
+                           ahbDesc.format == AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM;
+
     auto cbFormatOpenglParamsOpt = GetFormatOpenglParameters(m_format);
     if (!cbFormatOpenglParamsOpt) {
         const std::string formatString = ToString(m_format);
@@ -1461,8 +1584,9 @@ bool ColorBufferGl::importAndroidHardwareBuffer(void* ahb) {
         return false;
     }
     FormatOpenglParams& cbFormatOpenglParams = *cbFormatOpenglParamsOpt;
-    if (s_egl.eglSetImageInfoANDROID(m_display, image, m_width, m_height,
-                                     cbFormatOpenglParams.internalFormat) != EGL_TRUE) {
+    const GLint imageInternalFormat = ahbIsRgba ? GL_RGBA8 : cbFormatOpenglParams.internalFormat;
+    if (s_egl.eglSetImageInfoANDROID(m_display, image, m_width, m_height, imageInternalFormat) !=
+        EGL_TRUE) {
         GFXSTREAM_ERROR("eglSetImageInfoANDROID failed in ColorBufferGl::importAndroidHardwareBuffer()");
         s_egl.eglDestroyImageKHR(m_display, image);
         return false;
@@ -1481,18 +1605,31 @@ bool ColorBufferGl::importAndroidHardwareBuffer(void* ahb) {
         m_yuv_conversion_fbo = 0;
     }
 
-    s_gles2.glBindTexture(GL_TEXTURE_2D, m_tex);
-    if (m_BRSwizzle) {
-        s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_BLUE);
-        s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_RED);
-        m_BRSwizzle = false;
-    }
     if (m_eglImage) {
         s_egl.eglDestroyImageKHR(m_display, m_eglImage);
+        m_eglImage = nullptr;
     }
+    m_sync = nullptr;
+
+    // Recreate a clean texture object before binding the AHB EGLImage and
+    // restore non-mipmap sampling parameters so single-level AHB textures
+    // remain texture-complete.
+    if (m_tex) {
+        s_gles2.glDeleteTextures(1, &m_tex);
+        m_tex = 0;
+    }
+    s_gles2.glGenTextures(1, &m_tex);
+    s_gles2.glBindTexture(GL_TEXTURE_2D, m_tex);
+    s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    s_gles2.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    m_BRSwizzle = false;
+    m_ahbUsesRgbaBacking = (ahbIsRgba && m_format == GfxstreamFormat::B8G8R8A8_UNORM);
 
     m_eglImage = image;
     m_needFboReattach = true;
+    m_needFormatCheck = false;
     m_importedMemory = true;
     s_gles2.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, reinterpret_cast<GLeglImageOES>(m_eglImage));
     return true;
@@ -1863,8 +2000,11 @@ bool ColorBufferGl::importEglNativePixmap(void* pixmap, bool preserveContent) {
 
     s_gles2.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, (GLeglImageOES)NULL);
     s_egl.eglDestroyImageKHR(m_display, m_eglImage);
+    m_sync = nullptr;
 
     m_eglImage = image;
+    m_importedMemory = false;
+    m_ahbUsesRgbaBacking = false;
     s_gles2.glBindTexture(GL_TEXTURE_2D, m_tex);
     s_gles2.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, (GLeglImageOES)m_eglImage);
 

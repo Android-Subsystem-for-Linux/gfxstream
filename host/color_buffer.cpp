@@ -67,7 +67,10 @@ uint32_t gfxstreamFormatToAhbFormat(GfxstreamFormat format) {
         case GfxstreamFormat::R5G6B5_UNORM:
             return AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM;
         case GfxstreamFormat::B8G8R8A8_UNORM:
-            return 5;  // HAL_PIXEL_FORMAT_BGRA_8888
+            // Allocate standard NDK R8G8B8A8_UNORM so Android HWC Tier 1 can scan out
+            // XRGB8888/ARGB8888 ColorBuffers directly without deprecated format 5 hazards;
+            // ColorBufferGl tracks m_ahbUsesRgbaBacking for CPU subUpdate/readback swaps.
+            return AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
         case GfxstreamFormat::R16G16B16A16_FLOAT:
             return AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT;
         case GfxstreamFormat::R10G10B10A2_UNORM:
@@ -85,7 +88,7 @@ class ColorBuffer::Impl : public LazySnapshotObj<ColorBuffer::Impl> {
     static std::unique_ptr<Impl> create(gl::EmulationGl* emulationGl, vk::VkEmulation* emulationVk,
                                         uint32_t width, uint32_t height, GfxstreamFormat format,
                                         HandleType handle, gfxstream::Stream* stream = nullptr,
-                                        bool linear = false);
+                                        bool linear = false, bool requireVulkanBacking = false);
 
     static std::unique_ptr<Impl> import(gl::EmulationGl* emulationGl, vk::VkEmulation* emulationVk,
                                         HandleType handle,
@@ -179,7 +182,8 @@ ColorBuffer::Impl::Impl(HandleType handle, uint32_t width, uint32_t height, Gfxs
 /*static*/
 std::unique_ptr<ColorBuffer::Impl> ColorBuffer::Impl::create(
     gl::EmulationGl* emulationGl, vk::VkEmulation* emulationVk, uint32_t width, uint32_t height,
-    GfxstreamFormat format, HandleType handle, gfxstream::Stream* stream, bool linear) {
+    GfxstreamFormat format, HandleType handle, gfxstream::Stream* stream, bool linear,
+    bool requireVulkanBacking) {
     if (format == GfxstreamFormat::UNKNOWN) {
         GFXSTREAM_ERROR("Invalid format for color buffer %u, with size %ux%u", handle, width,
                         height);
@@ -207,7 +211,21 @@ std::unique_ptr<ColorBuffer::Impl> ColorBuffer::Impl::create(
     }
 #endif
 
-    if (emulationVk) {
+    bool skipColorBufferVk = false;
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+    // Non-blob RESOURCE_CREATE_3D B8G8R8A8/B8G8R8X8 ColorBuffers (e.g., libasl-gbm /
+    // wlroots XRGB8888 scanout) skip ColorBufferVk so mOwnedAhb allocates a standard
+    // NDK R8G8B8A8_UNORM AHB eligible for HWC Tier 1 direct scanout. Blob ColorBuffers
+    // (requireVulkanBacking == true) and vulkanOnly buffers still create ColorBufferVk.
+    if (!requireVulkanBacking && emulationGl && !stream &&
+        format == GfxstreamFormat::B8G8R8A8_UNORM) {
+        skipColorBufferVk = true;
+    }
+#else
+    (void)requireVulkanBacking;
+#endif
+
+    if (emulationVk && !skipColorBufferVk) {
 #if GFXSTREAM_ENABLE_HOST_GLES
         const bool vulkanOnly = colorBuffer->mColorBufferGl == nullptr;
 #else
@@ -712,11 +730,11 @@ std::shared_ptr<ColorBuffer> ColorBuffer::create(gl::EmulationGl* emulationGl,
                                                  vk::VkEmulation* emulationVk, uint32_t width,
                                                  uint32_t height, GfxstreamFormat format,
                                                  HandleType handle, gfxstream::Stream* stream,
-                                                 bool linear) {
+                                                 bool linear, bool requireVulkanBacking) {
     std::shared_ptr<ColorBuffer> colorbuffer(new ColorBuffer());
 
     colorbuffer->mImpl = ColorBuffer::Impl::create(emulationGl, emulationVk, width, height, format,
-                                                   handle, stream, linear);
+                                                   handle, stream, linear, requireVulkanBacking);
     if (!colorbuffer->mImpl) {
         return nullptr;
     }

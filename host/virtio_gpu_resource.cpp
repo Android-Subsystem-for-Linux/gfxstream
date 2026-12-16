@@ -220,7 +220,8 @@ int fillExportHandle(struct stream_renderer_handle* outHandle, BlobDescriptorTyp
 
 /*static*/
 std::optional<VirtioGpuResource> VirtioGpuResource::Create(
-    const struct stream_renderer_resource_create_args* args, struct iovec* iov, uint32_t num_iovs) {
+    const struct stream_renderer_resource_create_args* args, struct iovec* iov, uint32_t num_iovs,
+    bool requireVulkanBacking) {
 
     const auto resourceType = GetResourceType(*args);
     GFXSTREAM_DEBUG("resource id: %u, type: %d", args->handle, (int)resourceType);
@@ -247,8 +248,8 @@ std::optional<VirtioGpuResource> VirtioGpuResource::Create(
         auto format = *formatOpt;
         const bool linear = (args->bind & VIRGL_BIND_LINEAR) != 0;
 
-        if (!FrameBuffer::getFB()->createColorBufferWithResourceHandle(args->width, args->height,
-                                                                       format, args->handle, linear)) {
+        if (!FrameBuffer::getFB()->createColorBufferWithResourceHandle(
+                args->width, args->height, format, args->handle, linear, requireVulkanBacking)) {
             const std::string formatString = ToString(format);
             GFXSTREAM_ERROR("Failed to create color buffer with resource handle %d. (%dx%d, format: %s)",
                             args->handle, args->width, args->height, formatString.c_str());
@@ -288,7 +289,7 @@ std::optional<VirtioGpuResource> VirtioGpuResource::Create(
             return std::nullopt;
         }
 
-        auto resourceOpt = Create(createArgs, nullptr, 0);
+        auto resourceOpt = Create(createArgs, nullptr, 0, /*requireVulkanBacking=*/true);
         if (!resourceOpt) {
             return std::nullopt;
         }
