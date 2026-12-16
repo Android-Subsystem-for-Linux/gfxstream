@@ -16,6 +16,7 @@
 
 #include "egl_os_api.h"
 
+#include <atomic>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -145,6 +146,14 @@ static const char* kGLES2LibName = "libGLESv2.dylib";
       EGLContext ctx, EGLenum target, EGLClientBuffer buffer,                  \
       const EGLint *attrib_list))                                              \
     X(EGLBoolean, eglDestroyImageKHR, (EGLDisplay dpy, EGLImage image))        \
+    X(EGLSyncKHR, eglCreateSyncKHR, (EGLDisplay dpy, EGLenum type,             \
+      const EGLint *attrib_list))                                              \
+    X(EGLBoolean, eglDestroySyncKHR, (EGLDisplay dpy, EGLSyncKHR sync))        \
+    X(EGLint, eglClientWaitSyncKHR, (EGLDisplay dpy, EGLSyncKHR sync,          \
+      EGLint flags, EGLTimeKHR timeout))                                       \
+    X(EGLint, eglWaitSyncKHR, (EGLDisplay dpy, EGLSyncKHR sync, EGLint flags)) \
+    X(EGLBoolean, eglGetSyncAttribKHR, (EGLDisplay dpy, EGLSyncKHR sync,       \
+      EGLint attribute, EGLint *value))                                        \
     X(EGLImage, eglCreateImage, (EGLDisplay dpy,                               \
       EGLContext ctx, EGLenum target, EGLClientBuffer buffer,                  \
       const EGLAttrib *attrib_list))                                           \
@@ -296,15 +305,22 @@ public:
                     EGLContext context) :
         mDispatcher(dispatcher),
         mDisplay(display),
-        mNativeCtx(context) { }
+        mNativeCtx(context) {
+        sLiveCount.fetch_add(1, std::memory_order_relaxed);
+    }
 
     virtual ~EglOsEglContext() {
         D("%s %p\n", __FUNCTION__, mNativeCtx);
         mDispatcher->ensureThreadInitialized();
+        sLiveCount.fetch_sub(1, std::memory_order_relaxed);
         if (!mDispatcher->eglDestroyContext(mDisplay, mNativeCtx)) {
             // TODO: print a better error message
         }
     }
+
+    // Native contexts currently owned by the translator, reported when the
+    // driver refuses a new one.
+    static int liveCount() { return sLiveCount.load(std::memory_order_relaxed); }
 
     EGLContext context() const {
         return mNativeCtx;
@@ -315,6 +331,7 @@ private:
     EglOsEglDispatcher* mDispatcher = nullptr;
     EGLDisplay mDisplay;
     EGLContext mNativeCtx;
+    static inline std::atomic<int> sLiveCount{0};
 };
 
 class EglOsEglSurface : public EglOS::Surface {
@@ -350,10 +367,53 @@ public:
     virtual EGLBoolean destroyImageKHR(
             EGLDisplay dpy,
             EGLImage image);
+    EGLSyncKHR createSyncKHR(
+            EGLDisplay dpy,
+            EGLenum type,
+            const EGLint* attrib_list) override;
+    EGLBoolean destroySyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync) override;
+    EGLint clientWaitSyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint flags,
+            EGLTimeKHR timeout) override;
+    EGLint waitSyncKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint flags) override;
+    EGLBoolean getSyncAttribKHR(
+            EGLDisplay dpy,
+            EGLSyncKHR sync,
+            EGLint attribute,
+            EGLint* value) override;
     virtual EGLDisplay getNative();
     void queryConfigs(int renderableType,
                       AddConfigCallback* addConfigFunc,
                       void* addConfigOpaque);
+    bool supportsNoConfigContext() override {
+        mDispatcher.ensureThreadInitialized();
+        const char* exts = mDispatcher.eglQueryString(mDisplay, EGL_EXTENSIONS);
+        return exts != nullptr && HasExtension(exts, "EGL_KHR_no_config_context");
+    }
+    bool supportsIsolatedShareGroups() override {
+        if (mDisplay == EGL_NO_DISPLAY || mClientExts.empty()) {
+            return false;
+        }
+        const char* exts = mClientExts.c_str();
+        return HasExtension(exts, "EGL_KHR_image_base") &&
+               HasExtension(exts, "EGL_KHR_gl_texture_2D_image") &&
+               HasExtension(exts, "EGL_KHR_fence_sync") &&
+               HasExtension(exts, "EGL_KHR_wait_sync") &&
+               mDispatcher.eglCreateImageKHR != nullptr &&
+               mDispatcher.eglDestroyImageKHR != nullptr &&
+               mDispatcher.eglCreateSyncKHR != nullptr &&
+               mDispatcher.eglDestroySyncKHR != nullptr &&
+               mDispatcher.eglClientWaitSyncKHR != nullptr &&
+               mDispatcher.eglWaitSyncKHR != nullptr &&
+               mDispatcher.eglGetSyncAttribKHR != nullptr;
+    }
     virtual std::shared_ptr<Context>
     createContext(EGLint profileMask,
                   const PixelFormat* pixelFormat,
@@ -365,6 +425,9 @@ public:
     bool releaseWindowSurface(Surface* s) override { return releasePbuffer(s); }
     bool makeCurrent(Surface* read, Surface* draw, Context* context);
     EGLBoolean releaseThread();
+    EGLint getError() const override {
+        return mDispatcher.eglGetError ? mDispatcher.eglGetError() : EGL_SUCCESS;
+    }
     void swapBuffers(Surface* srfc);
     bool isValidNativeWin(Surface* win);
     bool isValidNativeWin(EGLNativeWindowType win);
@@ -592,6 +655,62 @@ EGLBoolean EglOsEglDisplay::destroyImageKHR(
     }
 }
 
+EGLSyncKHR EglOsEglDisplay::createSyncKHR(
+        EGLDisplay dpy,
+        EGLenum type,
+        const EGLint* attrib_list) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglCreateSyncKHR) {
+        return mDispatcher.eglCreateSyncKHR(dpy, type, attrib_list);
+    }
+    return EGL_NO_SYNC_KHR;
+}
+
+EGLBoolean EglOsEglDisplay::destroySyncKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglDestroySyncKHR) {
+        return mDispatcher.eglDestroySyncKHR(dpy, sync);
+    }
+    return EGL_FALSE;
+}
+
+EGLint EglOsEglDisplay::clientWaitSyncKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync,
+        EGLint flags,
+        EGLTimeKHR timeout) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglClientWaitSyncKHR) {
+        return mDispatcher.eglClientWaitSyncKHR(dpy, sync, flags, timeout);
+    }
+    return EGL_FALSE;
+}
+
+EGLint EglOsEglDisplay::waitSyncKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync,
+        EGLint flags) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglWaitSyncKHR) {
+        return mDispatcher.eglWaitSyncKHR(dpy, sync, flags);
+    }
+    return EGL_FALSE;
+}
+
+EGLBoolean EglOsEglDisplay::getSyncAttribKHR(
+        EGLDisplay dpy,
+        EGLSyncKHR sync,
+        EGLint attribute,
+        EGLint* value) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglGetSyncAttribKHR) {
+        return mDispatcher.eglGetSyncAttribKHR(dpy, sync, attribute, value);
+    }
+    return EGL_FALSE;
+}
+
 EGLDisplay EglOsEglDisplay::getNative() {
     return mDisplay;
 }
@@ -691,9 +810,21 @@ void EglOsEglDisplay::queryConfigs(int renderableType,
         ((EglOsEglPixelFormat*)configInfo.frmt)->mGreenSize = configInfo.green_size;
         ((EglOsEglPixelFormat*)configInfo.frmt)->mBlueSize = configInfo.blue_size;
 #endif // __APPLE__
+        const bool offerNoStencil =
+            configInfo.red_size == 8 && configInfo.green_size == 8 && configInfo.blue_size == 8 &&
+            (configInfo.alpha_size == 0 || configInfo.alpha_size == 8) &&
+            configInfo.depth_size >= 16 && configInfo.stencil_size > 0 &&
+            configInfo.samples_per_pixel == 0;
         if (!addConfigFunc(addConfigOpaque, &configInfo)) {
             GFXSTREAM_INFO("%s: Host EGL config %p was not added", __func__, cfg);
             delete configInfo.frmt;
+        } else if (offerNoStencil) {
+            EglOS::ConfigInfo noStencil = configInfo;
+            noStencil.stencil_size = 0;
+            noStencil.frmt = configInfo.frmt->clone();
+            if (!addConfigFunc(addConfigOpaque, &noStencil)) {
+                delete noStencil.frmt;
+            }
         }
     }
     D("Host gets %d configs\n", numConfigs);
@@ -708,7 +839,8 @@ EglOsEglDisplay::createContext(EGLint profileMask,
     D("%s\n", __FUNCTION__);
     mDispatcher.ensureThreadInitialized();
     const EglOsEglPixelFormat* format = (const EglOsEglPixelFormat*)pixelFormat;
-    D("with config %p\n", format->mConfigId);
+    const EGLConfig eglConfig = format ? format->mConfigId : EGL_NO_CONFIG_KHR;
+    D("with config %p\n", eglConfig);
 
     // Always GLES3
     std::vector<EGLint> attributes = { EGL_CONTEXT_CLIENT_VERSION, 3 };
@@ -733,10 +865,17 @@ EglOsEglDisplay::createContext(EGLint profileMask,
     // TODO: support GLES3.1
     EglOsEglContext* nativeSharedCtx = (EglOsEglContext*)sharedContext;
     EGLContext newNativeCtx = mDispatcher.eglCreateContext(
-            mDisplay, format->mConfigId,
+            mDisplay, eglConfig,
             nativeSharedCtx ? nativeSharedCtx->context() : nullptr,
             attributes.data());
     CHECK_EGL_ERR
+    if (newNativeCtx == EGL_NO_CONTEXT) {
+        GFXSTREAM_ERROR("%s: eglCreateContext failed (err=0x%x, cfg=%p, share=%p, live=%d)",
+                        __func__, mDispatcher.eglGetError(), eglConfig,
+                        nativeSharedCtx ? nativeSharedCtx->context() : nullptr,
+                        EglOsEglContext::liveCount());
+        return nullptr;
+    }
     std::shared_ptr<Context> res =
         std::make_shared<EglOsEglContext>(
             &mDispatcher, mDisplay, newNativeCtx);
