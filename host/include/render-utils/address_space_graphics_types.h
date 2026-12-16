@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -87,6 +88,9 @@ struct AsgConsumerCreateInfo {
 
     // If created from a virtio gpu context, the capset id.
     std::optional<uint32_t> virtioGpuCapsetId;
+
+    // Optional host-private flag set when the owning ASG context is tearing down.
+    const std::atomic<bool>* exiting = nullptr;
 };
 
 using ConsumerHandle = void*;

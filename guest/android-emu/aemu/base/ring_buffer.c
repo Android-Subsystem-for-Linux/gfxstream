@@ -45,8 +45,8 @@
 static inline void ring_buffer_pause(void) {
 #if RING_BUFFER_X86
     _mm_pause();
-#else
-    // TODO(lfy) analog of pause on ARM
+#elif defined(__aarch64__)
+    asm volatile("yield" ::: "memory");
 #endif
 }
 
@@ -67,15 +67,15 @@ static uint32_t get_ring_pos(uint32_t index) {
 }
 
 bool ring_buffer_can_write(const struct ring_buffer* r, uint32_t bytes) {
-    uint32_t read_view;
-    __atomic_load(&r->read_pos, &read_view, __ATOMIC_SEQ_CST);
-    return get_ring_pos(read_view - r->write_pos - 1) >= bytes;
+    uint32_t read_view = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
+    uint32_t write_view = __atomic_load_n(&r->write_pos, __ATOMIC_SEQ_CST);
+    return get_ring_pos(read_view - write_view - 1) >= bytes;
 }
 
 bool ring_buffer_can_read(const struct ring_buffer* r, uint32_t bytes) {
-    uint32_t write_view;
-    __atomic_load(&r->write_pos, &write_view, __ATOMIC_SEQ_CST);
-    return get_ring_pos(write_view - r->read_pos) >= bytes;
+    uint32_t write_view = __atomic_load_n(&r->write_pos, __ATOMIC_SEQ_CST);
+    uint32_t read_view = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
+    return get_ring_pos(write_view - read_view) >= bytes;
 }
 
 long ring_buffer_write(
@@ -89,23 +89,25 @@ long ring_buffer_write(
             return (long)i;
         }
 
+        uint32_t write_pos = __atomic_load_n(&r->write_pos, __ATOMIC_SEQ_CST);
+
         // Needs to be split up into 2 writes for the edge case.
         uint32_t available_at_end =
-            RING_BUFFER_SIZE - get_ring_pos(r->write_pos);
+            RING_BUFFER_SIZE - get_ring_pos(write_pos);
 
         if (step_size > available_at_end) {
             uint32_t remaining = step_size - available_at_end;
             memcpy(
-                &r->buf[get_ring_pos(r->write_pos)],
+                &r->buf[get_ring_pos(write_pos)],
                 data_bytes + i * step_size,
                 available_at_end);
             memcpy(
-                &r->buf[get_ring_pos(r->write_pos + available_at_end)],
+                &r->buf[get_ring_pos(write_pos + available_at_end)],
                 data_bytes + i * step_size + available_at_end,
                 remaining);
         } else {
             memcpy(
-                &r->buf[get_ring_pos(r->write_pos)],
+                &r->buf[get_ring_pos(write_pos)],
                 data_bytes + i * step_size,
                 step_size);
         }
@@ -128,24 +130,26 @@ long ring_buffer_read(
             return (long)i;
         }
 
+        uint32_t read_pos = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
+
         // Needs to be split up into 2 reads for the edge case.
         uint32_t available_at_end =
-            RING_BUFFER_SIZE - get_ring_pos(r->read_pos);
+            RING_BUFFER_SIZE - get_ring_pos(read_pos);
 
         if (step_size > available_at_end) {
             uint32_t remaining = step_size - available_at_end;
             memcpy(
                 data_bytes + i * step_size,
-                &r->buf[get_ring_pos(r->read_pos)],
+                &r->buf[get_ring_pos(read_pos)],
                 available_at_end);
             memcpy(
                 data_bytes + i * step_size + available_at_end,
-                &r->buf[get_ring_pos(r->read_pos + available_at_end)],
+                &r->buf[get_ring_pos(read_pos + available_at_end)],
                 remaining);
         } else {
             memcpy(
                 data_bytes + i * step_size,
-                &r->buf[get_ring_pos(r->read_pos)],
+                &r->buf[get_ring_pos(read_pos)],
                 step_size);
         }
 
@@ -192,12 +196,12 @@ long ring_buffer_advance_read(
 
 uint32_t ring_buffer_calc_shift(uint32_t size) {
     uint32_t shift = 0;
-    while ((1 << shift) < size) {
+    while ((1u << shift) < size) {
         ++shift;
     }
 
     // if size is not a power of 2,
-    if ((1 << shift) > size) {
+    if ((1u << shift) > size) {
         --shift;
     }
     return shift;
@@ -214,8 +218,8 @@ void ring_buffer_view_init(
     ring_buffer_init(r);
 
     v->buf = buf;
-    v->size = (1 << shift);
-    v->mask = (1 << shift) - 1;
+    v->size = (1u << shift);
+    v->mask = (1u << shift) - 1;
 }
 
 void ring_buffer_init_view_only(
@@ -226,8 +230,8 @@ void ring_buffer_init_view_only(
     uint32_t shift = ring_buffer_calc_shift(size);
 
     v->buf = buf;
-    v->size = (1 << shift);
-    v->mask = (1 << shift) - 1;
+    v->size = (1u << shift);
+    v->mask = (1u << shift) - 1;
 }
 
 uint32_t ring_buffer_view_get_ring_pos(
@@ -240,32 +244,32 @@ bool ring_buffer_view_can_write(
     const struct ring_buffer* r,
     const struct ring_buffer_view* v,
     uint32_t bytes) {
-    uint32_t read_view;
-    __atomic_load(&r->read_pos, &read_view, __ATOMIC_SEQ_CST);
+    uint32_t read_view = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
+    uint32_t write_view = __atomic_load_n(&r->write_pos, __ATOMIC_SEQ_CST);
     return ring_buffer_view_get_ring_pos(
-            v, read_view - r->write_pos - 1) >= bytes;
+            v, read_view - write_view - 1) >= bytes;
 }
 
 bool ring_buffer_view_can_read(
     const struct ring_buffer* r,
     const struct ring_buffer_view* v,
     uint32_t bytes) {
-    uint32_t write_view;
-    __atomic_load(&r->write_pos, &write_view, __ATOMIC_SEQ_CST);
+    uint32_t write_view = __atomic_load_n(&r->write_pos, __ATOMIC_SEQ_CST);
+    uint32_t read_view = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
     return ring_buffer_view_get_ring_pos(
-            v, write_view - r->read_pos) >= bytes;
+            v, write_view - read_view) >= bytes;
 }
 
 uint32_t ring_buffer_available_read(
     const struct ring_buffer* r,
     const struct ring_buffer_view* v) {
-    uint32_t write_view;
-    __atomic_load(&r->write_pos, &write_view, __ATOMIC_SEQ_CST);
+    uint32_t write_view = __atomic_load_n(&r->write_pos, __ATOMIC_SEQ_CST);
+    uint32_t read_view = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
     if (v) {
         return ring_buffer_view_get_ring_pos(
-                v, write_view - r->read_pos);
+                v, write_view - read_view);
     } else {
-        return get_ring_pos(write_view - r->read_pos);
+        return get_ring_pos(write_view - read_view);
     }
 }
 
@@ -277,14 +281,15 @@ int ring_buffer_copy_contents(
 
     uint32_t total_available =
         ring_buffer_available_read(r, v);
+    uint32_t read_pos = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
     uint32_t available_at_end = 0;
 
     if (v) {
         available_at_end =
-            v->size - ring_buffer_view_get_ring_pos(v, r->read_pos);
+            v->size - ring_buffer_view_get_ring_pos(v, read_pos);
     } else {
         available_at_end =
-            RING_BUFFER_SIZE - get_ring_pos(r->write_pos);
+            RING_BUFFER_SIZE - get_ring_pos(read_pos);
     }
 
     if (total_available < wanted_bytes) {
@@ -295,28 +300,28 @@ int ring_buffer_copy_contents(
         if (wanted_bytes > available_at_end) {
             uint32_t remaining = wanted_bytes - available_at_end;
             memcpy(res,
-                   &v->buf[ring_buffer_view_get_ring_pos(v, r->read_pos)],
+                   &v->buf[ring_buffer_view_get_ring_pos(v, read_pos)],
                    available_at_end);
             memcpy(res + available_at_end,
-                   &v->buf[ring_buffer_view_get_ring_pos(v, r->read_pos + available_at_end)],
+                   &v->buf[ring_buffer_view_get_ring_pos(v, read_pos + available_at_end)],
                    remaining);
         } else {
             memcpy(res,
-                   &v->buf[ring_buffer_view_get_ring_pos(v, r->read_pos)],
+                   &v->buf[ring_buffer_view_get_ring_pos(v, read_pos)],
                    wanted_bytes);
         }
     } else {
         if (wanted_bytes > available_at_end) {
             uint32_t remaining = wanted_bytes - available_at_end;
             memcpy(res,
-                   &r->buf[get_ring_pos(r->read_pos)],
+                   &r->buf[get_ring_pos(read_pos)],
                    available_at_end);
             memcpy(res + available_at_end,
-                   &r->buf[get_ring_pos(r->read_pos + available_at_end)],
+                   &r->buf[get_ring_pos(read_pos + available_at_end)],
                    remaining);
         } else {
             memcpy(res,
-                   &r->buf[get_ring_pos(r->read_pos)],
+                   &r->buf[get_ring_pos(read_pos)],
                    wanted_bytes);
         }
     }
@@ -337,23 +342,25 @@ long ring_buffer_view_write(
             return (long)i;
         }
 
+        uint32_t write_pos = __atomic_load_n(&r->write_pos, __ATOMIC_SEQ_CST);
+
         // Needs to be split up into 2 writes for the edge case.
         uint32_t available_at_end =
-            v->size - ring_buffer_view_get_ring_pos(v, r->write_pos);
+            v->size - ring_buffer_view_get_ring_pos(v, write_pos);
 
         if (step_size > available_at_end) {
             uint32_t remaining = step_size - available_at_end;
             memcpy(
-                &v->buf[ring_buffer_view_get_ring_pos(v, r->write_pos)],
+                &v->buf[ring_buffer_view_get_ring_pos(v, write_pos)],
                 data_bytes + i * step_size,
                 available_at_end);
             memcpy(
-                &v->buf[ring_buffer_view_get_ring_pos(v, r->write_pos + available_at_end)],
+                &v->buf[ring_buffer_view_get_ring_pos(v, write_pos + available_at_end)],
                 data_bytes + i * step_size + available_at_end,
                 remaining);
         } else {
             memcpy(
-                &v->buf[ring_buffer_view_get_ring_pos(v, r->write_pos)],
+                &v->buf[ring_buffer_view_get_ring_pos(v, write_pos)],
                 data_bytes + i * step_size,
                 step_size);
         }
@@ -379,23 +386,25 @@ long ring_buffer_view_read(
             return (long)i;
         }
 
+        uint32_t read_pos = __atomic_load_n(&r->read_pos, __ATOMIC_SEQ_CST);
+
         // Needs to be split up into 2 reads for the edge case.
         uint32_t available_at_end =
-            v->size - ring_buffer_view_get_ring_pos(v, r->read_pos);
+            v->size - ring_buffer_view_get_ring_pos(v, read_pos);
 
         if (step_size > available_at_end) {
             uint32_t remaining = step_size - available_at_end;
             memcpy(
                 data_bytes + i * step_size,
-                &v->buf[ring_buffer_view_get_ring_pos(v, r->read_pos)],
+                &v->buf[ring_buffer_view_get_ring_pos(v, read_pos)],
                 available_at_end);
             memcpy(
                 data_bytes + i * step_size + available_at_end,
-                &v->buf[ring_buffer_view_get_ring_pos(v, r->read_pos + available_at_end)],
+                &v->buf[ring_buffer_view_get_ring_pos(v, read_pos + available_at_end)],
                 remaining);
         } else {
             memcpy(data_bytes + i * step_size,
-                   &v->buf[ring_buffer_view_get_ring_pos(v, r->read_pos)],
+                   &v->buf[ring_buffer_view_get_ring_pos(v, read_pos)],
                    step_size);
         }
         __atomic_add_fetch(&r->read_pos, step_size, __ATOMIC_SEQ_CST);
@@ -405,7 +414,13 @@ long ring_buffer_view_read(
     return (long)steps;
 }
 
-void ring_buffer_yield(void) { }
+void ring_buffer_yield(void) {
+#ifdef _WIN32
+    SwitchToThread();
+#else
+    sched_yield();
+#endif
+}
 
 bool ring_buffer_wait_write(
     const struct ring_buffer* r,

@@ -71,6 +71,7 @@ class RenderThread : public gfxstream::base::Thread {
     // This must be called after RenderThread has finished (use `waitForFinished`), as a deadlock
     // can occur if vulkan commands are still processing.
     void sendExitSignal();
+    void requestExit();
 
     //
     void addressSpaceGraphicsReloadRingConfig();

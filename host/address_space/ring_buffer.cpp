@@ -189,12 +189,12 @@ long ring_buffer_advance_read(
 
 uint32_t ring_buffer_calc_shift(uint32_t size) {
     uint32_t shift = 0;
-    while ((1 << shift) < size) {
+    while ((1u << shift) < size) {
         ++shift;
     }
 
     // if size is not a power of 2,
-    if ((1 << shift) > size) {
+    if ((1u << shift) > size) {
         --shift;
     }
     return shift;
@@ -463,6 +463,8 @@ bool ring_buffer_wait_write(
     while (!can_write) {
 #ifdef __x86_64
         _mm_pause();
+#elif defined(__aarch64__)
+        asm volatile("yield" ::: "memory");
 #endif
         curr_wait_us = ring_buffer_curr_us() - start_us;
 
@@ -500,9 +502,10 @@ bool ring_buffer_wait_read(
             ring_buffer_can_read(r, bytes);
 
     while (!can_read) {
-        // TODO(bohu): find aarch64 equivalent
 #ifdef __x86_64
         _mm_pause();
+#elif defined(__aarch64__)
+        asm volatile("yield" ::: "memory");
 #endif
         curr_wait_us = ring_buffer_curr_us() - start_us;
 
@@ -609,6 +612,8 @@ uint32_t ring_buffer_read_fully_with_abort(
     while (processed < bytes) {
 #ifdef __x86_64
         _mm_pause();
+#elif defined(__aarch64__)
+        asm volatile("yield" ::: "memory");
 #endif
         if (bytes - processed < candidate_step) {
             candidate_step = bytes - processed;
