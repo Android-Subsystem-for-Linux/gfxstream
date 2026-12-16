@@ -133,7 +133,8 @@ class VirtioGpuFrontend {
     void detachResourceLocked(uint32_t ctxId, uint32_t resId);
     void unrefResourceLocked(uint32_t resId, std::optional<VirtioGpuResource>* removedResource);
     int destroyContextLocked(VirtioGpuContextId handle,
-                             std::optional<VirtioGpuContext>* removedContext);
+                             std::optional<VirtioGpuContext>* removedContext,
+                             std::vector<std::shared_ptr<RingBlob>>* retainedRingBlobs);
 
     int destroyVirtioGpuObjects();
 
