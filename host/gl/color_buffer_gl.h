@@ -208,6 +208,11 @@ class ColorBufferGl {
     // via GL_EXT_memory_objects
     bool importMemory(gfxstream::base::ManagedDescriptor externalDescriptor, uint64_t size,
                       bool dedicated, bool linearTiling);
+#ifdef __ANDROID__
+    bool importAndroidHardwareBuffer(void* ahb);
+    static bool blitExternalAhbToAhb(void* srcAhb, int acquireFenceFd, void* dstAhb, uint32_t width,
+                                     uint32_t height);
+#endif
     // Change to EGL native pixmap
     bool importEglNativePixmap(void* pixmap, bool preserveContent);
 
@@ -269,6 +274,7 @@ class ColorBufferGl {
     GLuint m_buf = 0;
     uint32_t m_displayId = 0;
     bool m_BRSwizzle = false;
+    bool m_usesRgbaBacking = false;
 };
 
 typedef std::shared_ptr<ColorBufferGl> ColorBufferGlPtr;
