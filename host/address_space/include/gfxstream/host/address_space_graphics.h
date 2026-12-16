@@ -13,6 +13,7 @@
 // limitations under the License.
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -109,6 +110,7 @@ class AddressSpaceGraphicsContext : public AddressSpaceDeviceContext {
     mutable std::mutex mConsumerStateMutex;
     mutable std::condition_variable mConsumerStateCv;
     mutable ConsumerState mConsumerState GUARDED_BY(mConsumerStateMutex);
+    std::atomic<bool> mExiting{false};
 
     struct VirtioGpuInfo {
         uint32_t contextId = 0;
