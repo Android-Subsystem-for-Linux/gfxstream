@@ -585,11 +585,19 @@ GLEScontext::~GLEScontext() {
     auto& gl = dispatcher();
 
     if (m_blitState.program) {
+        gl.glDeleteFramebuffers(1, &m_blitState.fbo);
+        if (m_blitState.resolveFbo) {
+            gl.glDeleteFramebuffers(1, &m_blitState.resolveFbo);
+            m_blitState.resolveFbo = 0;
+        }
         gl.glDeleteProgram(m_blitState.program);
         gl.glDeleteTextures(1, &m_blitState.tex);
         gl.glDeleteVertexArrays(1, &m_blitState.vao);
         gl.glDeleteBuffers(1, &m_blitState.vbo);
-        gl.glDeleteFramebuffers(1, &m_blitState.fbo);
+    }
+    if (m_blitState.eglImageTex) {
+        gl.glDeleteTextures(1, &m_blitState.eglImageTex);
+        m_blitState.eglImageTex = 0;
     }
 
     if (m_textureEmulationProg) {
@@ -1952,6 +1960,11 @@ void GLEScontext::initCapsLocked(const GLubyte * extensionString, bool nativeTex
         (isGles2Gles() && strstr(cstring, "GL_EXT_texture_format_BGRA8888")) ||
         (!isGles2Gles() && !(Version((const char*)glVersion) < Version("1.2"))))
         glSupport.GL_EXT_TEXTURE_FORMAT_BGRA8888 = true;
+
+    if (strstr(cstring, "GL_EXT_bgra ") != NULL ||
+        (isGles2Gles() && strstr(cstring, "GL_EXT_read_format_bgra") != NULL) ||
+        (!isGles2Gles() && !(Version((const char*)glVersion) < Version("1.2"))))
+        glSupport.ext_GL_EXT_read_format_bgra = true;
 
     if (::isCoreProfile() ||
         strstr(cstring,"GL_EXT_framebuffer_object ")!=NULL)

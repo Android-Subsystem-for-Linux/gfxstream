@@ -27,6 +27,20 @@ unsigned int EglContext::s_nextContextHndl = 0;
 
 extern EglGlobalInfo* g_eglInfo; // defined in EglImp.cpp
 
+static EglConfig* resolveNativeConfig(EglDisplay* dpy, EglConfig* config) {
+    if (config) {
+        return config;
+    }
+    EglConfig* fallback = dpy->getDefaultConfig();
+    if (!fallback && dpy->nConfigs() > 0) {
+        EGLConfig first = nullptr;
+        if (dpy->getConfigs(&first, 1) == 1) {
+            fallback = dpy->getConfig(first);
+        }
+    }
+    return fallback;
+}
+
 bool EglContext::usingSurface(SurfacePtr surface) {
   return surface.get() == m_read.get() || surface.get() == m_draw.get();
 }
@@ -38,7 +52,8 @@ EglContext::EglContext(EglDisplay *dpy,
                        GLESVersion ver,
                        EGLint profileMask,
                        ObjectNameManager* mngr,
-                       gfxstream::Stream* stream) :
+                       gfxstream::Stream* stream,
+                       EglOS::Context* shareNativeCtx) :
         m_dpy(dpy),
         m_config(config),
         m_glesContext(glesCtx),
@@ -63,20 +78,39 @@ EglContext::EglContext(EglDisplay *dpy,
 
     if (stream) {
         EGLint configId = EGLint(stream->getBe32());
-        m_config = dpy->getConfig(configId);
-        if (!m_config) {
-            m_config = dpy->getDefaultConfig();
+        if (configId == 0) {
+            m_config = nullptr;
+        } else {
+            m_config = dpy->getConfig(configId);
+            if (!m_config) {
+                m_config = dpy->getDefaultConfig();
+            }
+            assert(m_config);
         }
-        assert(m_config);
         shareGroupId = static_cast<uint64_t>(stream->getBe64());
     }
 
-    EglOS::Context* globalSharedContext = dpy->getGlobalSharedContext();
-    m_native =
-        dpy->nativeType()->createContext(
-            m_profileMask,
-            m_config->nativeFormat(),
-            globalSharedContext);
+    EglOS::Context* nativeShareContext = nullptr;
+    if (dpy->supportsIsolatedShareGroups()) {
+        nativeShareContext = shareNativeCtx;
+        if (!nativeShareContext && stream && shareGroupId && mngr) {
+            nativeShareContext = static_cast<EglOS::Context*>(
+                    mngr->getContextForShareGroup(shareGroupId));
+        }
+    } else {
+        nativeShareContext = dpy->getGlobalSharedContext();
+    }
+    if (!m_config && dpy->nativeType()->supportsNoConfigContext()) {
+        m_native = dpy->nativeType()->createContext(
+                m_profileMask,
+                nullptr,
+                nativeShareContext);
+    } else if (EglConfig* nativeCfg = resolveNativeConfig(dpy, m_config)) {
+        m_native = dpy->nativeType()->createContext(
+                m_profileMask,
+                nativeCfg->nativeFormat(),
+                nativeShareContext);
+    }
 
     if (m_native) {
         // When loading from a snapshot, the first context within a share group
@@ -100,15 +134,23 @@ EglContext::EglContext(EglDisplay *dpy,
 
 EglContext::~EglContext()
 {
+    // The native driver refused the context: nothing was attached to a share
+    // group and there is no native context to make current for the teardown.
+    if (!m_native) {
+        g_eglInfo->getIface(version())->deleteGLESContext(m_glesContext);
+        return;
+    }
     ThreadInfo* thread = getThreadInfo();
     // get the current context
     EglContext* rebindCtx = thread->eglContext.get();
     SurfacePtr rebindRead = nullptr;
     SurfacePtr rebindDraw = nullptr;
     std::unique_ptr<EglPbufferSurface> pbSurface;
+    bool madeCurrent = false;
     if (rebindCtx == this) {
         // this context is current, no need to rebind.
         rebindCtx = nullptr;
+        madeCurrent = true;
     } else {
         if (rebindCtx && !m_dpy->getContext((EGLContext)SafePointerFromUInt(
                             rebindCtx->getHndl()))) {
@@ -118,23 +160,40 @@ EglContext::~EglContext()
         rebindDraw = rebindCtx ? rebindCtx->draw() : nullptr;
         // we need to make the context current before releasing GL resources.
         // create a dummy surface first
-        pbSurface.reset(new EglPbufferSurface(m_dpy, m_config));
-        pbSurface->setAttrib(EGL_WIDTH, 1);
-        pbSurface->setAttrib(EGL_HEIGHT, 1);
-        EglOS::PbufferInfo pbInfo;
-        pbSurface->getDim(&pbInfo.width, &pbInfo.height, &pbInfo.largest);
-        pbSurface->getTexInfo(&pbInfo.target, &pbInfo.format);
-        pbInfo.hasMipmap = false;
-        EglOS::Surface* pb = m_dpy->nativeType()->createPbufferSurface(
-                m_config->nativeFormat(), &pbInfo);
-        assert(pb);
-        if (pb) {
-            const bool res = m_dpy->nativeType()->makeCurrent(pb, pb, m_native.get());
-            assert(res);
-            (void)res;
-            pbSurface->setNativePbuffer(pb);
+        EglConfig* dummyCfg = resolveNativeConfig(m_dpy, m_config);
+        if (dummyCfg) {
+            pbSurface.reset(new EglPbufferSurface(m_dpy, dummyCfg));
+            pbSurface->setAttrib(EGL_WIDTH, 1);
+            pbSurface->setAttrib(EGL_HEIGHT, 1);
+            EglOS::PbufferInfo pbInfo;
+            pbSurface->getDim(&pbInfo.width, &pbInfo.height, &pbInfo.largest);
+            pbSurface->getTexInfo(&pbInfo.target, &pbInfo.format);
+            pbInfo.hasMipmap = false;
+            EglOS::Surface* pb = m_dpy->nativeType()->createPbufferSurface(
+                    dummyCfg->nativeFormat(), &pbInfo);
+            assert(pb);
+            if (pb) {
+                madeCurrent = m_dpy->nativeType()->makeCurrent(pb, pb, m_native.get());
+                assert(madeCurrent);
+                pbSurface->setNativePbuffer(pb);
+            }
         }
     }
+    // Release surface bindings first so any pbuffer that was destroyed while
+    // current runs ~EglSurface() and queues its backing RBOs into m_shareGroup
+    // while m_native is still current.
+    m_read.reset();
+    m_draw.reset();
+
+    if (madeCurrent && m_dpy->supportsIsolatedShareGroups() && m_shareGroup) {
+        const GLESiface* gles2Iface = g_eglInfo->getIface(GLES_2_0);
+        if (gles2Iface) {
+            for (GLuint rbo : m_shareGroup->takeDeferredRboDeletes()) {
+                gles2Iface->deleteRbo(rbo);
+            }
+        }
+    }
+
     //
     // release GL resources. m_shareGroup, m_mngr and m_glesContext hold
     // smart pointers to share groups. We must clean them up when the context
@@ -171,7 +230,7 @@ void EglContext::setSurfaces(SurfacePtr read,SurfacePtr draw)
 bool EglContext::getAttrib(EGLint attrib,EGLint* value) {
     switch(attrib) {
     case EGL_CONFIG_ID:
-        *value = m_config->id();
+        *value = m_config ? m_config->id() : 0;
         break;
     default:
         return false;
@@ -192,7 +251,7 @@ void EglContext::onSave(gfxstream::Stream* stream) {
     // It almost only works when snapshot saving and loading happens on the
     // same system with the same GPU driver and hardware.
     // TODO: make it more general
-    stream->putBe32(getConfig()->id());
+    stream->putBe32(m_config ? m_config->id() : 0);
     // Save shared group ID
     stream->putBe64(m_shareGroup->getId());
     m_shareGroup->onSave(stream);
