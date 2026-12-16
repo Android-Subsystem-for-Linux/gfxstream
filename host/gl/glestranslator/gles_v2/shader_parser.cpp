@@ -16,6 +16,7 @@
 
 #include "shader_parser.h"
 
+#include "adreno_shader_workaround.h"
 #include "common/gl_utils.h"
 
 #include <memory>
@@ -87,8 +88,12 @@ void ShaderParser::restore(ObjectLocalName localName,
     int globalName = getGlobalName(NamedObjectType::SHADER_OR_PROGRAM,
             localName);
     if (isGles2Gles()) {
-        const char* src = getOriginalSrc().c_str();
-        GLEScontext::dispatcher().glShaderSource(globalName, 1, &src, NULL);
+        if (m_rewrittenForGles2Gles) {
+            GLEScontext::dispatcher().glShaderSource(globalName, 1, parsedLines(), NULL);
+        } else {
+            const char* src = getOriginalSrc().c_str();
+            GLEScontext::dispatcher().glShaderSource(globalName, 1, &src, NULL);
+        }
     } else {
         GLEScontext::dispatcher().glShaderSource(globalName, 1, parsedLines(), NULL);
     }
@@ -105,8 +110,15 @@ static const char kAlwaysInvalidShader[] =
     "indeed invalid when translation fails.";
 
 void ShaderParser::convertESSLToGLSL() {
+    m_rewrittenForGles2Gles = false;
     if (isGles2Gles()) {
         m_parsedSrc = m_originalSrc;
+        if (m_type == GL_FRAGMENT_SHADER && isHostRendererAdreno()) {
+            const char* hostExts =
+                reinterpret_cast<const char*>(GLEScontext::dispatcher().glGetString(GL_EXTENSIONS));
+            m_rewrittenForGles2Gles =
+                gfxstream::host::gl::RewriteAdrenoFragmentStructInputs(m_parsedSrc, hostExts);
+        }
         return;
     }
 
