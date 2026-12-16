@@ -62,7 +62,7 @@ class AddressSpaceDeviceState {
             std::unique_lock<std::mutex> lock(mContextsMutex);
             mSnapshotCv.wait(lock, [this] {
                 return mActiveSnapshotOps == 0 && mCreatingContextsCount == 0 &&
-                       !mClearInProgress;
+                       mActivePings == 0 && !mClearInProgress;
             });
 
             auto contextDescriptionIt = mContexts.find(handle);
@@ -138,6 +138,39 @@ class AddressSpaceDeviceState {
     }
 
     void pingAtHva(uint32_t handle, AddressSpaceDevicePingInfo* pingInfo) {
+        if (!pingInfo) {
+            return;
+        }
+        if (pingInfo->metadata == ASG_NOTIFY_AVAILABLE) {
+            std::shared_ptr<AddressSpaceDeviceContext> ctx;
+            {
+                std::unique_lock<std::mutex> lock(mContextsMutex);
+                mSnapshotCv.wait(lock, [this] {
+                    return mActiveSnapshotOps == 0 && mSaveState != SaveState::PreSaved &&
+                           !mClearInProgress;
+                });
+                auto it = mContexts.find(handle);
+                if (it == mContexts.end() || !it->second.device_context) {
+                    return;
+                }
+                ctx = it->second.device_context;
+                ++mActivePings;
+            }
+            ctx->perform(pingInfo);
+            // Drop the local shared_ptr before decrementing mActivePings so
+            // destroyHandle() / detachAllForClear() is guaranteed to be the final
+            // owner once mActivePings reaches zero.
+            ctx.reset();
+            {
+                std::lock_guard<std::mutex> lock(mContextsMutex);
+                --mActivePings;
+                if (mActivePings == 0) {
+                    mSnapshotCv.notify_all();
+                }
+            }
+            return;
+        }
+
         std::unique_lock<std::mutex> lock(mContextsMutex);
         mSnapshotCv.wait(lock, [this] {
             return mActiveSnapshotOps == 0 && mCreatingContextsCount == 0 &&
@@ -462,7 +495,7 @@ class AddressSpaceDeviceState {
         std::unique_lock<std::mutex> lock(mContextsMutex);
         mSnapshotCv.wait(lock, [this] {
             return mCreatingContextsCount == 0 && mDestroyingContextsCount == 0 &&
-                   !mClearInProgress;
+                   mActivePings == 0 && !mClearInProgress;
         });
         if (mSaveState != SaveState::Reset && mSaveState != SaveState::PostSaved) {
             GFXSTREAM_ERROR("Invalid ASG save state %s in preSave(); expected Reset or PostSaved.",
@@ -479,7 +512,7 @@ class AddressSpaceDeviceState {
         std::unique_lock<std::mutex> lock(mContextsMutex);
         mSnapshotCv.wait(lock, [this] {
             return mCreatingContextsCount == 0 && mDestroyingContextsCount == 0 &&
-                   !mClearInProgress;
+                   mActivePings == 0 && !mClearInProgress;
         });
         if (mSaveState != SaveState::PreSaved) {
             GFXSTREAM_ERROR("Invalid ASG save state %s in postSave(); expected PreSaved.",
@@ -500,7 +533,7 @@ class AddressSpaceDeviceState {
         std::unique_lock<std::mutex> lock(mContextsMutex);
         mSnapshotCv.wait(lock, [this] {
             return mCreatingContextsCount == 0 && mDestroyingContextsCount == 0 &&
-                   !mClearInProgress;
+                   mActivePings == 0 && !mClearInProgress;
         });
         if (mSaveState == SaveState::PreSaved) {
             if (!mActiveSnapshot) {
@@ -710,7 +743,7 @@ class AddressSpaceDeviceState {
         std::unique_lock<std::mutex> lock(mContextsMutex);
         mSnapshotCv.wait(lock, [this] {
             return mActiveSnapshotOps == 0 && mCreatingContextsCount == 0 &&
-                   mDestroyingContextsCount == 0 && !mClearInProgress;
+                   mDestroyingContextsCount == 0 && mActivePings == 0 && !mClearInProgress;
         });
         mClearInProgress = true;
         if (mSaveState != SaveState::Reset && mSaveState != SaveState::PostSaved) {
@@ -818,6 +851,7 @@ class AddressSpaceDeviceState {
     mutable uint32_t mActiveSnapshotOps = 0;
     mutable uint32_t mCreatingContextsCount = 0;
     mutable uint32_t mDestroyingContextsCount = 0;
+    mutable uint32_t mActivePings = 0;
     mutable bool mClearInProgress = false;
 };
 
