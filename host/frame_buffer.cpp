@@ -18,6 +18,11 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
 #if defined(__linux__)
 #include <sys/resource.h>
 #endif
@@ -405,7 +410,8 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
                                            FrameworkFormat frameworkFormat);
     bool createColorBufferWithResourceHandle(int p_width, int p_height,
                                              GfxstreamFormat format, HandleType handle,
-                                             bool linear = false);
+                                             bool linear = false,
+                                             bool allowGlOnlyRgbaAhb = false);
     bool createColorBufferWithResourceHandleDeprecated(int width, int height,
                                                        GLenum internalFormat,
                                                        FrameworkFormat frameworkFormat,
@@ -425,6 +431,9 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
                       const struct stream_renderer_import_data* importData);
     bool importColorBuffer(HandleType handle, const struct stream_renderer_handle* importHandle,
                            const struct stream_renderer_import_data* importData);
+    bool importColorBufferLocked(HandleType handle,
+                                 const struct stream_renderer_handle* importHandle,
+                                 const struct stream_renderer_import_data* importData);
 
     void createGraphicsProcessResources(uint64_t puid);
 
@@ -587,6 +596,8 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
     void onLastColorBufferRef(uint32_t handle);
 
     IColorBufferRef findColorBuffer(HandleType p_colorbuffer) override;
+    IColorBufferRef findColorBufferLocked(HandleType p_colorbuffer);
+    bool ensureExternalColorBufferLocked(HandleType p_colorbuffer);
     void openColorBufferByWindow(uint32_t colorBufferHandle) override;
     bool closeColorBufferByWindow(uint32_t colorBufferHandle) override;
     uint32_t genHandleLocked() override;
@@ -878,7 +889,8 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
     }
     bool createColorBufferWithResourceHandleLocked(int p_width, int p_height,
                                                    GfxstreamFormat format, HandleType handle,
-                                                   bool linear = false);
+                                                   bool linear = false,
+                                                   bool allowGlOnlyRgbaAhb = false);
     void registerColorBufferLocked(HandleType handle, ColorBufferPtr cb);
     bool createBufferWithResourceHandleLocked(uint64_t p_size, HandleType handle,
                                               uint32_t memoryProperty);
@@ -1480,6 +1492,36 @@ std::unique_ptr<FrameBuffer::Impl> FrameBuffer::Impl::Create(FrameBuffer* frameb
         }
 #endif
     }
+
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+    if (!vulkanInteropSupported && impl->m_emulationVk && impl->m_emulationGl &&
+        impl->m_emulationVk->getExternalMemoryMode() == vk::ExternalMemory::Mode::AndroidAHB) {
+        void* libEgl = dlopen("libEGL.so", RTLD_LAZY | RTLD_LOCAL);
+        if (libEgl) {
+            using EglGetProcAddressFn = void* (*)(const char*);
+            using EglGetDisplayFn = EGLDisplay (*)(EGLNativeDisplayType);
+            using EglQueryStringFn = const char* (*)(EGLDisplay, EGLint);
+            auto getProc =
+                reinterpret_cast<EglGetProcAddressFn>(dlsym(libEgl, "eglGetProcAddress"));
+            auto getDisplay =
+                reinterpret_cast<EglGetDisplayFn>(dlsym(libEgl, "eglGetDisplay"));
+            auto queryString =
+                reinterpret_cast<EglQueryStringFn>(dlsym(libEgl, "eglQueryString"));
+            EGLDisplay nativeDpy =
+                getDisplay ? getDisplay(EGL_DEFAULT_DISPLAY) : EGL_NO_DISPLAY;
+            const char* exts = (queryString && nativeDpy != EGL_NO_DISPLAY)
+                                   ? queryString(nativeDpy, EGL_EXTENSIONS)
+                                   : nullptr;
+            if (getProc && getProc("eglGetNativeClientBufferANDROID") && exts &&
+                strstr(exts, "EGL_ANDROID_image_native_buffer") &&
+                strstr(exts, "EGL_ANDROID_get_native_client_buffer")) {
+                vulkanInteropSupported = true;
+                GFXSTREAM_INFO("Enabling Android AHB GL-VK zero-copy interop via EGLImage.");
+            }
+            dlclose(libEgl);
+        }
+    }
+#endif
 
     if (gfxstream::base::getEnvironmentVariable("ANDROID_EMU_VK_ICD") == "lavapipe"
             || gfxstream::base::getEnvironmentVariable("ANDROID_EMU_VK_ICD") == "swiftshader") {
@@ -2182,7 +2224,8 @@ HandleType FrameBuffer::Impl::createColorBufferDeprecated(int width, int height,
 bool FrameBuffer::Impl::createColorBufferWithResourceHandle(int p_width, int p_height,
                                                             GfxstreamFormat format,
                                                             HandleType handle,
-                                                            bool linear) {
+                                                            bool linear,
+                                                            bool allowGlOnlyRgbaAhb) {
     {
         AutoLock mutex(m_lock);
         sweepColorBuffersLocked();
@@ -2195,7 +2238,8 @@ bool FrameBuffer::Impl::createColorBufferWithResourceHandle(int p_width, int p_h
             return false;
         }
 
-        if (!createColorBufferWithResourceHandleLocked(p_width, p_height, format, handle, linear)) {
+        if (!createColorBufferWithResourceHandleLocked(p_width, p_height, format, handle, linear,
+                                                       allowGlOnlyRgbaAhb)) {
             GFXSTREAM_ERROR("Could not create color buffer");
             return false;
         }
@@ -2248,9 +2292,11 @@ void FrameBuffer::Impl::registerColorBufferLocked(HandleType handle, ColorBuffer
 bool FrameBuffer::Impl::createColorBufferWithResourceHandleLocked(int p_width, int p_height,
                                                                   GfxstreamFormat format,
                                                                   HandleType handle,
-                                                                  bool linear) {
+                                                                  bool linear,
+                                                                  bool allowGlOnlyRgbaAhb) {
     ColorBufferPtr cb = ColorBuffer::create(m_emulationGl.get(), m_emulationVk.get(), p_width,
-                                            p_height, format, handle, nullptr /*stream*/, linear);
+                                            p_height, format, handle, nullptr /*stream*/, linear,
+                                            allowGlOnlyRgbaAhb);
     if (cb.get() == nullptr) {
         GFXSTREAM_ERROR("Failed to create ColorBuffer:%d format:%d with:%d height:%d", handle,
                         format, p_width, p_height);
@@ -2305,6 +2351,7 @@ int FrameBuffer::Impl::openColorBuffer(HandleType p_colorbuffer) {
     RenderThreadInfo* tInfo = RenderThreadInfo::get();
 
     AutoLock mutex(m_lock);
+    ensureExternalColorBufferLocked(p_colorbuffer);
 
     {
         AutoLock colorBuffermapLock(m_colorBufferMapLock);
@@ -2391,10 +2438,9 @@ bool FrameBuffer::Impl::importBuffer(
     return true;
 }
 
-bool FrameBuffer::Impl::importColorBuffer(
+bool FrameBuffer::Impl::importColorBufferLocked(
     HandleType handle, const struct stream_renderer_handle* importHandle,
     const struct stream_renderer_import_data* importData) {
-    AutoLock mutex(m_lock);
     sweepColorBuffersLocked();
 
     AutoLock colorBufferMapLock(m_colorBufferMapLock);
@@ -2413,6 +2459,13 @@ bool FrameBuffer::Impl::importColorBuffer(
 
     registerColorBufferLocked(handle, std::move(cb));
     return true;
+}
+
+bool FrameBuffer::Impl::importColorBuffer(
+    HandleType handle, const struct stream_renderer_handle* importHandle,
+    const struct stream_renderer_import_data* importData) {
+    AutoLock mutex(m_lock);
+    return importColorBufferLocked(handle, importHandle, importData);
 }
 
 bool FrameBuffer::Impl::closeColorBufferLocked(HandleType p_colorbuffer, bool forced) {
@@ -2639,16 +2692,14 @@ std::vector<HandleType> FrameBuffer::Impl::cleanupProcGLObjects_locked(uint64_t 
         // the guest process, to give the correct reference count.
         // (Note that a color buffer can be shared across guest processes.)
         {
-            if (!m_guestManagedColorBufferLifetime) {
-                auto procIte = m_procOwnedColorBuffers.find(puid);
-                if (procIte != m_procOwnedColorBuffers.end()) {
-                    for (auto cb : procIte->second) {
-                        if (closeColorBufferLocked(cb, forced)) {
-                            colorBuffersToCleanup.push_back(cb);
-                        }
+            auto procIte = m_procOwnedColorBuffers.find(puid);
+            if (procIte != m_procOwnedColorBuffers.end()) {
+                for (auto cb : procIte->second) {
+                    if (closeColorBufferLocked(cb, forced)) {
+                        colorBuffersToCleanup.push_back(cb);
                     }
-                    m_procOwnedColorBuffers.erase(procIte);
                 }
+                m_procOwnedColorBuffers.erase(procIte);
             }
         }
     }
@@ -2682,7 +2733,7 @@ void FrameBuffer::Impl::readColorBuffer(HandleType p_colorbuffer, int x, int y, 
 
     AutoLock mutex(m_lock);
 
-    IColorBufferRef colorBuffer = findColorBuffer(p_colorbuffer);
+    IColorBufferRef colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return;
@@ -2710,7 +2761,7 @@ void FrameBuffer::Impl::readColorBufferYUV(HandleType p_colorbuffer, int x, int 
                                            int height, void* outPixels, uint32_t outPixelsSize) {
     AutoLock mutex(m_lock);
 
-    auto colorBuffer = findColorBuffer(p_colorbuffer);
+    auto colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return;
@@ -2743,7 +2794,7 @@ bool FrameBuffer::Impl::updateColorBuffer(HandleType p_colorbuffer, int x, int y
 
     AutoLock mutex(m_lock);
 
-    auto colorBuffer = findColorBuffer(p_colorbuffer);
+    auto colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return false;
@@ -3182,7 +3233,8 @@ void FrameBuffer::Impl::dispatchPostCallbacks(HandleType postedColorBufferHandle
                 continue;
             }
             sourceColorBuffer =
-                std::static_pointer_cast<ColorBuffer>(findColorBuffer(displayColorBufferHandle));
+                std::static_pointer_cast<ColorBuffer>(
+                    findColorBufferLocked(displayColorBufferHandle));
             if (!sourceColorBuffer) {
                 GFXSTREAM_ERROR("Failed to find ColorBuffer %d, skip onPost",
                                 displayColorBufferHandle);
@@ -3369,7 +3421,7 @@ int FrameBuffer::Impl::getScreenshot(unsigned int nChannels, unsigned int* width
     if (displayId == 0) {
         cb = m_lastPostedColorBuffer;
     }
-    IColorBufferRef colorBuffer = findColorBuffer(cb);
+    IColorBufferRef colorBuffer = findColorBufferLocked(cb);
     if (!colorBuffer) {
         *width = 0;
         *height = 0;
@@ -4166,13 +4218,84 @@ void FrameBuffer::Impl::lockGlobalState() { lock(); }
 
 void FrameBuffer::Impl::unlockGlobalState() { unlock(); }
 
-IColorBufferRef FrameBuffer::Impl::findColorBuffer(HandleType p_colorbuffer) {
+bool FrameBuffer::Impl::ensureExternalColorBufferLocked(HandleType p_colorbuffer) {
+#if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
+    {
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        if (m_colorbuffers.find(p_colorbuffer) != m_colorbuffers.end()) {
+            return true;
+        }
+    }
+    // Caller holds m_lock, serializing resolveExternalAhb() + m_colorbuffers insertion against
+    // external release callbacks calling closeColorBuffer() (which acquire m_lock after dropping
+    // their own lock, so lock ordering is strictly one-way).
+    ExternalAhbInfo info{};
+    if (!ExternalObjectManager::get()->resolveExternalAhb(p_colorbuffer, &info) || !info.ahb) {
+        return false;
+    }
+    struct stream_renderer_handle importHandle = {};
+    importHandle.os_handle = static_cast<int64_t>(reinterpret_cast<uintptr_t>(info.ahb));
+    importHandle.handle_type = STREAM_HANDLE_TYPE_PLATFORM_AHB;
+
+    struct stream_renderer_import_data importData = {};
+    importData.flags = STREAM_RENDERER_IMPORT_FLAG_3D_INFO;
+    importData.info_3d.width = info.width;
+    importData.info_3d.height = info.height;
+    importData.info_3d.drm_fourcc = info.drmFourcc;
+    if (info.acquireFenceFd >= 0) {
+        importData.info_3d.offsets[3] = static_cast<uint32_t>(info.acquireFenceFd) + 1;
+    }
+
+    const bool ok = importColorBufferLocked(p_colorbuffer, &importHandle, &importData);
+    if (ok && !m_refCountPipeEnabled) {
+        // Account for the external owner's single closeColorBuffer() on release so refcount does
+        // not underflow from 0 when imported lazily without a prior openColorBuffer().
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        auto it = m_colorbuffers.find(p_colorbuffer);
+        if (it != m_colorbuffers.end() && it->second.refcount == 0) {
+            it->second.refcount = 1;
+        }
+    }
+    AHardwareBuffer_release(static_cast<AHardwareBuffer*>(info.ahb));
+    if (info.acquireFenceFd >= 0) {
+        close(info.acquireFenceFd);
+    }
+    return ok;
+#else
+    (void)p_colorbuffer;
+    return false;
+#endif
+}
+
+IColorBufferRef FrameBuffer::Impl::findColorBufferLocked(HandleType p_colorbuffer) {
+    {
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        auto it = m_colorbuffers.find(p_colorbuffer);
+        if (it != m_colorbuffers.end()) {
+            return std::dynamic_pointer_cast<ColorBuffer>(it->second.cb);
+        }
+    }
+    if (!ensureExternalColorBufferLocked(p_colorbuffer)) {
+        return nullptr;
+    }
     AutoLock colorBufferMapLock(m_colorBufferMapLock);
     auto it = m_colorbuffers.find(p_colorbuffer);
     if (it == m_colorbuffers.end()) {
         return nullptr;
     }
     return std::dynamic_pointer_cast<ColorBuffer>(it->second.cb);
+}
+
+IColorBufferRef FrameBuffer::Impl::findColorBuffer(HandleType p_colorbuffer) {
+    {
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        auto it = m_colorbuffers.find(p_colorbuffer);
+        if (it != m_colorbuffers.end()) {
+            return std::dynamic_pointer_cast<ColorBuffer>(it->second.cb);
+        }
+    }
+    AutoLock mutex(m_lock);
+    return findColorBufferLocked(p_colorbuffer);
 }
 
 void FrameBuffer::Impl::openColorBufferByWindow(uint32_t colorBufferHandle) {
@@ -4496,7 +4619,7 @@ int FrameBuffer::Impl::getDisplayActiveConfig() {
 bool FrameBuffer::Impl::flushColorBufferFromVk(HandleType colorBufferHandle) {
     AutoLock mutex(m_lock);
     ColorBufferPtr colorBuffer =
-        std::static_pointer_cast<ColorBuffer>(findColorBuffer(colorBufferHandle));
+        std::static_pointer_cast<ColorBuffer>(findColorBufferLocked(colorBufferHandle));
     if (!colorBuffer) {
         GFXSTREAM_ERROR("%s: Failed to find ColorBuffer:%d", __func__, colorBufferHandle);
         return false;
@@ -4509,7 +4632,7 @@ bool FrameBuffer::Impl::flushColorBufferFromVkBytes(HandleType colorBufferHandle
     AutoLock mutex(m_lock);
 
     ColorBufferPtr colorBuffer =
-        std::static_pointer_cast<ColorBuffer>(findColorBuffer(colorBufferHandle));
+        std::static_pointer_cast<ColorBuffer>(findColorBufferLocked(colorBufferHandle));
     if (!colorBuffer) {
         GFXSTREAM_ERROR("%s: Failed to find ColorBuffer:%d", __func__, colorBufferHandle);
         return false;
@@ -4524,7 +4647,7 @@ bool FrameBuffer::Impl::invalidateColorBufferForVk(HandleType colorBufferHandle)
     // b/283524158
     // b/273986739
     AutoLock mutex(m_lock);
-    auto colorBuffer = findColorBuffer(colorBufferHandle);
+    auto colorBuffer = findColorBufferLocked(colorBufferHandle);
     if (!colorBuffer) {
         GFXSTREAM_ERROR("Failed to find ColorBuffer: %d", colorBufferHandle);
         return false;
@@ -4536,7 +4659,7 @@ std::optional<BlobDescriptorInfo> FrameBuffer::Impl::exportColorBuffer(
     HandleType colorBufferHandle) {
     AutoLock mutex(m_lock);
 
-    auto colorBuffer = findColorBuffer(colorBufferHandle);
+    auto colorBuffer = findColorBufferLocked(colorBufferHandle);
     if (!colorBuffer) {
         return std::nullopt;
     }
@@ -4687,6 +4810,12 @@ bool FrameBuffer::Impl::setEmulatedEglWindowSurfaceColorBuffer(
     HandleType p_surface, HandleType p_colorbuffer) NO_THREAD_SAFETY_ANALYSIS {
     ENSURE_GL_EMULATION_VALUE(false);
     AutoLock mutex(m_lock);
+    // Pre-resolve under m_lock so EmulationGl::bindColorBufferToWindowSurface hits
+    // m_colorbuffers directly without re-entering m_lock on a miss.
+    if (p_colorbuffer != 0 && !findColorBufferLocked(p_colorbuffer)) {
+        GFXSTREAM_ERROR("bad color buffer handle %d", p_colorbuffer);
+        return false;
+    }
     return m_emulationGl->setEmulatedEglWindowSurfaceColorBuffer(p_surface, p_colorbuffer);
 }
 
@@ -4972,16 +5101,13 @@ ContextHelper* FrameBuffer::Impl::getPbufferSurfaceContextHelper() const {
 bool FrameBuffer::Impl::bindColorBufferToTexture(HandleType colorBufferHandle) {
     ENSURE_GL_EMULATION_VALUE(false);
 
-    IColorBufferRef colorBuffer = findColorBuffer(colorBufferHandle);
-
     AutoLock mutex(m_lock);
+    IColorBufferRef colorBuffer = findColorBufferLocked(colorBufferHandle);
     return m_emulationGl->bindColorBufferToTexture(colorBuffer.get());
 }
 
 bool FrameBuffer::Impl::bindColorBufferToTexture2(HandleType colorBufferHandle) {
     ENSURE_GL_EMULATION_VALUE(false);
-
-    IColorBufferRef colorBuffer = findColorBuffer(colorBufferHandle);
 
     // This is only called when using multi window display
     // It will deadlock when posting from main thread.
@@ -4990,15 +5116,15 @@ bool FrameBuffer::Impl::bindColorBufferToTexture2(HandleType colorBufferHandle) 
         mutex = std::make_unique<AutoLock>(m_lock);
     }
 
+    IColorBufferRef colorBuffer = findColorBufferLocked(colorBufferHandle);
     return m_emulationGl->bindColorBufferToTexture2(colorBuffer.get());
 }
 
 bool FrameBuffer::Impl::bindColorBufferToRenderbuffer(HandleType colorBufferHandle) {
     ENSURE_GL_EMULATION_VALUE(false);
 
-    IColorBufferRef colorBuffer = findColorBuffer(colorBufferHandle);
-
     AutoLock mutex(m_lock);
+    IColorBufferRef colorBuffer = findColorBufferLocked(colorBufferHandle);
     return m_emulationGl->bindColorBufferToRenderbuffer(colorBuffer.get());
 }
 
@@ -5044,7 +5170,7 @@ void FrameBuffer::Impl::swapTexturesAndUpdateColorBuffer(uint32_t p_colorbuffer,
                                                          uint32_t type, uint32_t texturesType,
                                                          uint32_t* textures) {
     AutoLock mutex(m_lock);
-    IColorBufferRef colorBuffer = findColorBuffer(p_colorbuffer);
+    IColorBufferRef colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return;
@@ -5209,8 +5335,10 @@ HandleType FrameBuffer::createColorBufferDeprecated(int width, int height, GLenu
 }
 
 bool FrameBuffer::createColorBufferWithResourceHandle(int width, int height, GfxstreamFormat format,
-                                                      HandleType handle, bool linear) {
-    return mImpl->createColorBufferWithResourceHandle(width, height, format, handle, linear);
+                                                      HandleType handle, bool linear,
+                                                      bool allowGlOnlyRgbaAhb) {
+    return mImpl->createColorBufferWithResourceHandle(width, height, format, handle, linear,
+                                                      allowGlOnlyRgbaAhb);
 }
 
 bool FrameBuffer::createColorBufferWithResourceHandleDeprecated(int width, int height,
