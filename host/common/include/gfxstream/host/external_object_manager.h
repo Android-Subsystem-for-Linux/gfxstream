@@ -16,8 +16,10 @@
 #include <inttypes.h>
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -129,11 +131,28 @@ struct BlobDescriptorInfo {
 
 using SyncDescriptorInfo = GenericDescriptorInfo;
 
+struct ExternalAhbInfo {
+    void* ahb = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t drmFourcc = 0;
+    int acquireFenceFd = -1;
+};
+
+using ExternalAhbResolver = bool (*)(void* opaque, uint32_t handle, ExternalAhbInfo* out);
+
 class ExternalObjectManager {
    public:
     ExternalObjectManager() = default;
 
     static ExternalObjectManager* get();
+
+    void registerStagingIov(uint32_t resId, void* base, size_t size);
+    void unregisterStagingIov(uint32_t resId);
+    bool withStagingIov(uint32_t resId, const std::function<void(void* base, size_t size)>& fn);
+
+    void setExternalAhbResolver(ExternalAhbResolver resolver, void* opaque);
+    bool resolveExternalAhb(uint32_t handle, ExternalAhbInfo* out);
 
     void addMapping(uint32_t ctx_id, uint64_t blobId, void* addr, uint32_t caching);
     std::optional<HostMemInfo> removeMapping(uint32_t ctx_id, uint64_t blobId);
@@ -169,6 +188,16 @@ class ExternalObjectManager {
         mBlobDescriptorInfos GUARDED_BY(mMutex);
     std::unordered_map<std::pair<uint32_t, uint64_t>, SyncDescriptorInfo, pair_hash>
         mSyncDescriptorInfos GUARDED_BY(mMutex);
+
+    struct StagingIov {
+        void* base = nullptr;
+        size_t size = 0;
+    };
+    std::shared_mutex mStagingMutex;
+    std::unordered_map<uint32_t, StagingIov> mStagingIovs;
+
+    ExternalAhbResolver mExternalAhbResolver GUARDED_BY(mMutex) = nullptr;
+    void* mExternalAhbResolverOpaque GUARDED_BY(mMutex) = nullptr;
 
     DISALLOW_COPY_ASSIGN_AND_MOVE(ExternalObjectManager);
 };

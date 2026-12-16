@@ -20,6 +20,7 @@ namespace host {
 namespace vk {
 
 void ensureVulkanValidationLayersEnabled();
+void setVulkanLibraryHandle(void* handle);
 VulkanDispatch* vkDispatch(bool forTesting = false);
 bool vkDispatchValid(const VulkanDispatch* vk);
 
