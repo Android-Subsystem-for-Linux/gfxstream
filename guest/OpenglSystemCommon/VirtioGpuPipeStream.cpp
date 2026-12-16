@@ -25,6 +25,7 @@
 #include "gfxstream/common/logging.h"
 
 static const size_t kTransferBufferSize = (4 * 1024 * 1024);
+static const size_t kCoalesceFlushThreshold = (256 * 1024);
 static const size_t kSharedStagingHeaderSize = 4096;
 static const size_t kSharedStagingDataSize = (32 * 1024 * 1024);
 
@@ -34,10 +35,16 @@ VirtioGpuPipeStream::VirtioGpuPipeStream(size_t bufSize, int32_t descriptor)
       m_virtio_mapped(nullptr),
       m_bufsize(bufSize),
       m_buf(nullptr),
-      m_writtenPos(0) {}
+      m_coalescer(kTransferBufferSize, kCoalesceFlushThreshold) {}
 
 VirtioGpuPipeStream::~VirtioGpuPipeStream()
 {
+    if (valid()) {
+        flushHost();
+        if (m_coalescer.flushedPos() > 0) {
+            wait();
+        }
+    }
     free(m_buf);
 }
 
@@ -91,6 +98,21 @@ bool VirtioGpuPipeStream::acquireSharedStagingCallback(void* opaque, uint32_t* o
                                                                            outDataSize);
 }
 
+int VirtioGpuPipeStream::flushHost() {
+    int stat = flush();
+    if (stat != 0) {
+        return stat;
+    }
+    return flushStaged();
+}
+
+int VirtioGpuPipeStream::flushHostCallback(void* opaque) {
+    if (!opaque) {
+        return 0;
+    }
+    return static_cast<VirtioGpuPipeStream*>(opaque)->flushHost();
+}
+
 int VirtioGpuPipeStream::connect(const char* serviceName)
 {
     if (!m_device) {
@@ -131,6 +153,9 @@ int VirtioGpuPipeStream::connect(const char* serviceName)
         static const char kPipeString[] = "pipe:opengles";
         std::string pipeStr(kPipeString);
         writeFully(kPipeString, sizeof(kPipeString));
+    }
+    if (flushStaged() != 0) {
+        return -1;
     }
 
     return 0;
@@ -216,7 +241,9 @@ int VirtioGpuPipeStream::writeFully(const void *buf, size_t len)
 
 const unsigned char *VirtioGpuPipeStream::readFully(void *buf, size_t len)
 {
-    flush();
+    if (flushHost() != 0) {
+        return NULL;
+    }
 
     if (!valid()) return NULL;
     if (!buf) {
@@ -265,6 +292,7 @@ const unsigned char *VirtioGpuPipeStream::read( void *buf, size_t *inout_len)
 {
     //DBG(">> VirtioGpuPipeStream::read %d\n", *inout_len);
     if (!valid()) return NULL;
+    if (flushHost() != 0) return NULL;
     if (!buf) {
         GFXSTREAM_ERROR("VirtioGpuPipeStream::read failed, buf=NULL");
         return NULL;  // do not allow NULL buf in that implementation
@@ -316,41 +344,33 @@ void VirtioGpuPipeStream::wait() {
                         strerror(errno));
     }
 
-    m_writtenPos = 0;
+    m_coalescer.resetAfterWait();
+}
+
+int VirtioGpuPipeStream::flushStaged() {
+    return m_coalescer.flushStaged([this](size_t offset, size_t pending) {
+        int ret = m_resource->transferToHost(offset, pending);
+        if (ret) {
+            GFXSTREAM_ERROR("VirtioGpuPipeStream: failed to transferToHost() with errno %d (%s)\n",
+                            errno, strerror(errno));
+        }
+        return ret;
+    });
 }
 
 ssize_t VirtioGpuPipeStream::transferToHost(const void* buffer, size_t len) {
-    size_t todo = len;
-    size_t done = 0;
-    int ret = EAGAIN;
-
-    unsigned char* virtioPtr = m_virtio_mapped;
-
-    const unsigned char* readPtr = reinterpret_cast<const unsigned char*>(buffer);
-
-    while (done < len) {
-        size_t toXfer = todo > kTransferBufferSize ? kTransferBufferSize : todo;
-
-        if (toXfer > (kTransferBufferSize - m_writtenPos)) {
-            wait();
-        }
-
-        memcpy(virtioPtr + m_writtenPos, readPtr, toXfer);
-
-        ret = m_resource->transferToHost(m_writtenPos, toXfer);
-        if (ret) {
-            GFXSTREAM_ERROR("VirtioGpuPipeStream: failed to transferToHost() with errno %d (%s)\n", errno,
-                            strerror(errno));
-            return (ssize_t)ret;
-        }
-
-        done += toXfer;
-        readPtr += toXfer;
-		todo -= toXfer;
-        m_writtenPos += toXfer;
-    }
-
-    return len;
+    return m_coalescer.write(
+        m_virtio_mapped, buffer, len,
+        [this](size_t offset, size_t pending) {
+            int ret = m_resource->transferToHost(offset, pending);
+            if (ret) {
+                GFXSTREAM_ERROR(
+                    "VirtioGpuPipeStream: failed to transferToHost() with errno %d (%s)\n", errno,
+                    strerror(errno));
+            }
+            return ret;
+        },
+        [this]() { wait(); });
 }
 
 ssize_t VirtioGpuPipeStream::transferFromHost(void* buffer, size_t len) {
@@ -361,8 +381,19 @@ ssize_t VirtioGpuPipeStream::transferFromHost(void* buffer, size_t len) {
     const unsigned char* virtioPtr = m_virtio_mapped;
     unsigned char* readPtr = reinterpret_cast<unsigned char*>(buffer);
 
-    if (m_writtenPos) {
-        wait();
+    if (int prepRet = m_coalescer.prepareRead(
+            [this](size_t offset, size_t pending) {
+                int xferRet = m_resource->transferToHost(offset, pending);
+                if (xferRet) {
+                    GFXSTREAM_ERROR(
+                        "VirtioGpuPipeStream: failed to transferToHost() with errno %d (%s)\n",
+                        errno, strerror(errno));
+                }
+                return xferRet;
+            },
+            [this]() { wait(); });
+        prepRet != 0) {
+        return static_cast<ssize_t>(prepRet);
     }
 
     while (done < len) {

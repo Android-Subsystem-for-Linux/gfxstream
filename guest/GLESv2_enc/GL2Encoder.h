@@ -97,7 +97,7 @@ public:
     }
     const gfxstream::guest::GLClientState *state() { return m_state; }
     const gfxstream::guest::GLSharedGroupPtr shared() { return m_shared; }
-    void flush() { m_stream->flush(); }
+    void flush() { flushToHost(); }
 
     void setInitialized(){ m_initialized = true; };
     bool isInitialized(){ return m_initialized; };
@@ -131,12 +131,27 @@ public:
         m_stagingProvider = provider;
     }
 
+    void setHostFlushCallback(int (*callback)(void* opaque), void* opaque) {
+        m_hostFlush = callback;
+        m_hostFlushOpaque = opaque;
+    }
+
    private:
+    void flushToHost() {
+        if (m_hostFlush) {
+            m_hostFlush(m_hostFlushOpaque);
+        } else {
+            m_stream->flush();
+        }
+    }
+
     bool tryUploadTex2DShared(bool isSubImage, GLenum target, GLint level, GLint internalOrX,
                               GLint yOrBorder, GLsizei width, GLsizei height, GLenum format,
                               GLenum type, const GLvoid* pixels);
 
     SharedStagingProvider m_stagingProvider;
+    int (*m_hostFlush)(void* opaque) = nullptr;
+    void* m_hostFlushOpaque = nullptr;
     bool m_stagingInitAttempted = false;
     uint32_t m_stagingResId = 0;
     uint8_t* m_stagingBase = nullptr;

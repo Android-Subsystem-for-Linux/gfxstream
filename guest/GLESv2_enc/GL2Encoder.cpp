@@ -625,7 +625,7 @@ void GL2Encoder::s_glFlush(void *self)
 {
     GL2Encoder *ctx = (GL2Encoder *) self;
     ctx->m_glFlush_enc(self);
-    ctx->m_stream->flush();
+    ctx->flushToHost();
 }
 
 const GLubyte *GL2Encoder::s_glGetString(void *self, GLenum name)
@@ -703,7 +703,7 @@ void GL2Encoder::s_glBufferData(void * self, GLenum target, GLsizeiptr size, con
 
     ctx->m_shared->updateBufferData(bufferId, size, data);
     ctx->m_shared->setBufferUsage(bufferId, usage);
-    if (ctx->m_hasSyncBufferData) {
+    if (ctx->m_hasSyncBufferData && ctx->m_shared->isMultiThreaded()) {
         ctx->glBufferDataSyncAEMU(self, target, size, data, usage);
     } else {
         ctx->m_glBufferData_enc(self, target, size, data, usage);
@@ -2845,7 +2845,7 @@ bool GL2Encoder::tryUploadTex2DShared(bool isSubImage, GLenum target, GLint leve
 
     auto* consumedAtomic = reinterpret_cast<std::atomic<uint64_t>*>(m_stagingBase);
     if (consumedAtomic->load(std::memory_order_acquire) < needConsumed) {
-        m_stream->flush();
+        flushToHost();
         unsigned spins = 0;
         while (consumedAtomic->load(std::memory_order_acquire) < needConsumed) {
             if (++spins < 64) {
@@ -3423,16 +3423,16 @@ GLboolean GL2Encoder::s_glUnmapBuffer(void* self, GLenum target) {
 
     GLboolean host_res = GL_TRUE;
 
-    if (ctx->m_hasAsyncUnmapBuffer) {
-        ctx->glUnmapBufferAsyncAEMU(
-                ctx, target,
-                buf->m_mappedOffset,
-                buf->m_mappedLength,
-                buf->m_mappedAccess,
-                &buf->m_fixedBuffer[buf->m_mappedOffset],
-                &host_res);
-    } else {
-        if (buf->m_mappedAccess & GL_MAP_WRITE_BIT) {
+    if (buf->m_mappedAccess & GL_MAP_WRITE_BIT) {
+        if (ctx->m_hasAsyncUnmapBuffer) {
+            ctx->glUnmapBufferAsyncAEMU(
+                    ctx, target,
+                    buf->m_mappedOffset,
+                    buf->m_mappedLength,
+                    buf->m_mappedAccess,
+                    &buf->m_fixedBuffer[buf->m_mappedOffset],
+                    &host_res);
+        } else {
             ctx->glUnmapBufferAEMU(
                     ctx, target,
                     buf->m_mappedOffset,
@@ -3472,21 +3472,12 @@ void GL2Encoder::s_glFlushMappedBufferRange(void* self, GLenum target, GLintptr 
 
     buf->m_indexRangeCache.invalidateRange(totalOffset, length);
 
-    if (ctx->m_hasAsyncUnmapBuffer) {
-        ctx->glFlushMappedBufferRangeAEMU2(
-                ctx, target,
-                totalOffset,
-                length,
-                buf->m_mappedAccess,
-                &buf->m_fixedBuffer[totalOffset]);
-    } else {
-        ctx->glFlushMappedBufferRangeAEMU(
-                ctx, target,
-                totalOffset,
-                length,
-                buf->m_mappedAccess,
-                &buf->m_fixedBuffer[totalOffset]);
-    }
+    ctx->glFlushMappedBufferRangeAEMU(
+            ctx, target,
+            totalOffset,
+            length,
+            buf->m_mappedAccess,
+            &buf->m_fixedBuffer[totalOffset]);
 }
 
 void GL2Encoder::s_glCompressedTexImage2D(void* self, GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid* data) {

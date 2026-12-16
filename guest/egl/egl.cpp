@@ -225,10 +225,11 @@ EGLContext_t::EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* share
 
     flags = 0;
     clientState = new GLClientState(majorVersion, minorVersion);
-     if (shareCtx)
+    if (shareCtx)
         sharedGroup = shareCtx->getSharedGroup();
     else
         sharedGroup = GLSharedGroupPtr(new GLSharedGroup());
+    sharedGroup->noteThread(static_cast<uint64_t>(getCurrentThreadId()));
     assert(dpy == (EGLDisplay)&s_display);
     s_display.onCreateContext((EGLContext)this);
 };
@@ -2030,6 +2031,7 @@ EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLC
         }
 
         // update the client state, share group, and version
+        context->getSharedGroup()->noteThread(static_cast<uint64_t>(getCurrentThreadId()));
         if (context->majorVersion > 1) {
             hostCon->gl2Encoder()->setClientStateMakeCurrent(
                     contextState,

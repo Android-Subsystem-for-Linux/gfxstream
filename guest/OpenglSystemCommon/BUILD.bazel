@@ -1,8 +1,22 @@
-load("@rules_cc//cc:defs.bzl", "cc_library", "cc_shared_library")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_shared_library", "cc_test")
 
 package(
     default_applicable_licenses = ["//:gfxstream_license"],
     default_visibility = ["//:gfxstream"],
+)
+
+cc_library(
+    name = "pipe_write_coalescer",
+    hdrs = ["PipeWriteCoalescer.h"],
+    includes = ["."],
+)
+
+cc_test(
+    name = "pipe_write_coalescer_test",
+    size = "small",
+    srcs = ["pipe_write_coalescer_test.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [":pipe_write_coalescer"],
 )
 
 cc_library(
@@ -17,6 +31,7 @@ cc_library(
     hdrs = [
         "FormatConversions.h",
         "HostConnection.h",
+        "PipeWriteCoalescer.h",
         "ProcessPipe.h",
         "QemuPipeStream.h",
         "ThreadInfo.h",
