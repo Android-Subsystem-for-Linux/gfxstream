@@ -19,8 +19,17 @@
 namespace gfxstream {
 namespace base {
 
-std::string getEnvironmentVariable(const std::string& key);
-void setEnvironmentVariable(const std::string& key, const std::string& value);
+#if defined(__GNUC__) || defined(__clang__)
+#define GFXSTREAM_SYSTEM_EXPORT __attribute__((visibility("default")))
+#else
+#define GFXSTREAM_SYSTEM_EXPORT
+#endif
+
+GFXSTREAM_SYSTEM_EXPORT std::string getEnvironmentVariable(const std::string& key);
+GFXSTREAM_SYSTEM_EXPORT void setEnvironmentVariable(const std::string& key,
+                                                    const std::string& value);
+
+#undef GFXSTREAM_SYSTEM_EXPORT
 
 uint64_t getUnixTimeUs();
 uint64_t getHighResTimeUs();

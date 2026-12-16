@@ -60,6 +60,9 @@ cc_library(
         "@platforms//os:macos": [
             ":gfxstream_host_native_window-darwin",
         ],
+        "@platforms//os:linux": [
+            "//third_party/xcb",
+        ],
         "//conditions:default": [],
     }) + [
         "//common/base:gfxstream_common_base",
@@ -69,6 +72,5 @@ cc_library(
         "//third_party/opengl:gfxstream_egl_headers",
         "//third_party/opengl:gfxstream_gles2_headers",
         "//third_party/opengl:gfxstream_gles3_headers",
-        "//third_party/xcb",
     ],
 )
