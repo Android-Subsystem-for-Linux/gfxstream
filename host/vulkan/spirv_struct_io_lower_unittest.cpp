@@ -28,11 +28,13 @@ constexpr uint32_t kSpvMagic = 0x07230203u;
 constexpr uint16_t kOpName = 5;
 constexpr uint16_t kOpEntryPoint = 15;
 constexpr uint16_t kOpTypeVoid = 19;
+constexpr uint16_t kOpTypeInt = 21;
 constexpr uint16_t kOpTypeFloat = 22;
 constexpr uint16_t kOpTypeVector = 23;
 constexpr uint16_t kOpTypeStruct = 30;
 constexpr uint16_t kOpTypePointer = 32;
 constexpr uint16_t kOpTypeFunction = 33;
+constexpr uint16_t kOpConstant = 43;
 constexpr uint16_t kOpFunction = 54;
 constexpr uint16_t kOpLabel = 248;
 constexpr uint16_t kOpReturn = 253;
@@ -40,9 +42,12 @@ constexpr uint16_t kOpFunctionEnd = 56;
 constexpr uint16_t kOpVariable = 59;
 constexpr uint16_t kOpLoad = 61;
 constexpr uint16_t kOpStore = 62;
+constexpr uint16_t kOpAccessChain = 65;
 constexpr uint16_t kOpDecorate = 71;
+constexpr uint16_t kOpMemberDecorate = 72;
 constexpr uint16_t kOpCompositeConstruct = 80;
 constexpr uint16_t kOpCompositeExtract = 81;
+constexpr uint16_t kOpCopyObject = 83;
 
 constexpr uint32_t kStorageInput = 1;
 constexpr uint32_t kStorageOutput = 3;
@@ -50,6 +55,8 @@ constexpr uint32_t kStorageFunction = 7;
 constexpr uint32_t kDecBlock = 2;
 constexpr uint32_t kDecFlat = 14;
 constexpr uint32_t kDecLocation = 30;
+constexpr uint32_t kDecComponent = 31;
+constexpr uint32_t kDecPerVertexKHR = 5285;
 
 void emit(std::vector<uint32_t>& m, uint16_t op, std::initializer_list<uint32_t> args) {
     const uint32_t wc = static_cast<uint32_t>(1 + args.size());
@@ -206,6 +213,162 @@ TEST(SpirvStructIoLowerTest, SkipsBlockDecoratedInterfaceStructs) {
     auto m = spvHeader(20);
     emit(m, kOpEntryPoint, {0, 4, 0x6e69616du, 0, 11});
     emit(m, kOpDecorate, {7, kDecBlock});
+    emit(m, kOpDecorate, {11, kDecLocation, 0});
+    emit(m, kOpTypeVoid, {1});
+    emit(m, kOpTypeFunction, {2, 1});
+    emit(m, kOpTypeFloat, {5, 32});
+    emit(m, kOpTypeVector, {6, 5, 4});
+    emit(m, kOpTypeStruct, {7, 6});
+    emit(m, kOpTypePointer, {9, kStorageOutput, 7});
+    emit(m, kOpVariable, {9, 11, kStorageOutput});
+    emit(m, kOpFunction, {1, 4, 0, 2});
+    emit(m, kOpLabel, {12});
+    emit(m, kOpReturn, {});
+    emit(m, kOpFunctionEnd, {});
+
+    std::vector<uint32_t> lowered;
+    EXPECT_FALSE(LowerStructIoVariables(m.data(), m.size(), &lowered));
+    EXPECT_TRUE(lowered.empty());
+}
+
+TEST(SpirvStructIoLowerTest, RewritesLeafAccessChainToZeroIndexAccessChain) {
+    // Existing OpTypePointer Output %vec4 (%15) is declared AFTER the struct OpVariable (%11),
+    // forcing the lowering pass to allocate a distinct pointer type ID for the leaf variable.
+    // The rewritten OpAccessChain must remain a zero-index OpAccessChain (not OpCopyObject).
+    auto m = spvHeader(20);
+    emit(m, kOpEntryPoint, {0, 4, 0x6e69616du, 0, 11});
+    emit(m, kOpDecorate, {11, kDecLocation, 0});
+    emit(m, kOpTypeVoid, {1});
+    emit(m, kOpTypeFunction, {2, 1});
+    emit(m, kOpTypeInt, {3, 32, 0});
+    emit(m, kOpConstant, {3, 10, 0});
+    emit(m, kOpTypeFloat, {5, 32});
+    emit(m, kOpTypeVector, {6, 5, 4});
+    emit(m, kOpTypeStruct, {7, 6});
+    emit(m, kOpTypePointer, {9, kStorageOutput, 7});
+    emit(m, kOpVariable, {9, 11, kStorageOutput});
+    emit(m, kOpTypePointer, {15, kStorageOutput, 6});
+    emit(m, kOpFunction, {1, 4, 0, 2});
+    emit(m, kOpLabel, {12});
+    emit(m, kOpAccessChain, {15, 16, 11, 10});
+    emit(m, kOpReturn, {});
+    emit(m, kOpFunctionEnd, {});
+
+    std::vector<uint32_t> lowered;
+    ASSERT_TRUE(LowerStructIoVariables(m.data(), m.size(), &lowered));
+
+    const auto insts = parseModule(lowered);
+    uint32_t leafVarId = 0;
+    bool sawZeroIndexAccessChain = false;
+    for (const auto& inst : insts) {
+        EXPECT_NE(inst.op, kOpCopyObject);
+        if (inst.op == kOpVariable && inst.args[2] == kStorageOutput) {
+            leafVarId = inst.args[1];
+        }
+    }
+    ASSERT_NE(leafVarId, 0u);
+    for (const auto& inst : insts) {
+        if (inst.op == kOpAccessChain && inst.args.size() == 3u && inst.args[0] == 15u &&
+            inst.args[1] == 16u && inst.args[2] == leafVarId) {
+            sawZeroIndexAccessChain = true;
+        }
+    }
+    EXPECT_TRUE(sawZeroIndexAccessChain);
+}
+
+TEST(SpirvStructIoLowerTest, InsertsMemberDecorateLocationsBeforeTypeVoid) {
+    // No OpDecorate on the variable itself; only OpMemberDecorate locations on the struct.
+    // Newly synthesized OpDecorate instructions must appear before OpTypeVoid.
+    auto m = spvHeader(20);
+    emit(m, kOpEntryPoint, {4, 4, 0x6e69616du, 0, 11});
+    emit(m, kOpMemberDecorate, {7, 0, kDecLocation, 3});
+    emit(m, kOpTypeVoid, {1});
+    emit(m, kOpTypeFunction, {2, 1});
+    emit(m, kOpTypeFloat, {5, 32});
+    emit(m, kOpTypeVector, {6, 5, 4});
+    emit(m, kOpTypeStruct, {7, 6});
+    emit(m, kOpTypePointer, {9, kStorageInput, 7});
+    emit(m, kOpVariable, {9, 11, kStorageInput});
+    emit(m, kOpFunction, {1, 4, 0, 2});
+    emit(m, kOpLabel, {12});
+    emit(m, kOpLoad, {7, 14, 11});
+    emit(m, kOpReturn, {});
+    emit(m, kOpFunctionEnd, {});
+
+    std::vector<uint32_t> lowered;
+    ASSERT_TRUE(LowerStructIoVariables(m.data(), m.size(), &lowered));
+
+    const auto insts = parseModule(lowered);
+    bool seenTypeVoid = false;
+    bool sawLeafLocationBeforeTypeVoid = false;
+    for (const auto& inst : insts) {
+        if (inst.op == kOpTypeVoid) {
+            seenTypeVoid = true;
+        }
+        if (inst.op == kOpDecorate && inst.args.size() == 3u && inst.args[1] == kDecLocation &&
+            inst.args[2] == 3u) {
+            EXPECT_FALSE(seenTypeVoid);
+            sawLeafLocationBeforeTypeVoid = true;
+        }
+    }
+    EXPECT_TRUE(seenTypeVoid);
+    EXPECT_TRUE(sawLeafLocationBeforeTypeVoid);
+}
+
+TEST(SpirvStructIoLowerTest, BailsOutOnUnhandledInterfaceDecorations) {
+    // Member decoration with Component must not be silently dropped.
+    {
+        auto m = spvHeader(20);
+        emit(m, kOpEntryPoint, {4, 4, 0x6e69616du, 0, 11});
+        emit(m, kOpDecorate, {11, kDecLocation, 0});
+        emit(m, kOpMemberDecorate, {7, 0, kDecComponent, 2});
+        emit(m, kOpTypeVoid, {1});
+        emit(m, kOpTypeFunction, {2, 1});
+        emit(m, kOpTypeFloat, {5, 32});
+        emit(m, kOpTypeVector, {6, 5, 2});
+        emit(m, kOpTypeStruct, {7, 6});
+        emit(m, kOpTypePointer, {9, kStorageInput, 7});
+        emit(m, kOpVariable, {9, 11, kStorageInput});
+        emit(m, kOpFunction, {1, 4, 0, 2});
+        emit(m, kOpLabel, {12});
+        emit(m, kOpLoad, {7, 14, 11});
+        emit(m, kOpReturn, {});
+        emit(m, kOpFunctionEnd, {});
+
+        std::vector<uint32_t> lowered;
+        EXPECT_FALSE(LowerStructIoVariables(m.data(), m.size(), &lowered));
+        EXPECT_TRUE(lowered.empty());
+    }
+
+    // Variable decoration with PerVertexKHR must not be silently dropped.
+    {
+        auto m = spvHeader(20);
+        emit(m, kOpEntryPoint, {4, 4, 0x6e69616du, 0, 11});
+        emit(m, kOpDecorate, {11, kDecLocation, 0});
+        emit(m, kOpDecorate, {11, kDecPerVertexKHR});
+        emit(m, kOpTypeVoid, {1});
+        emit(m, kOpTypeFunction, {2, 1});
+        emit(m, kOpTypeFloat, {5, 32});
+        emit(m, kOpTypeVector, {6, 5, 4});
+        emit(m, kOpTypeStruct, {7, 6});
+        emit(m, kOpTypePointer, {9, kStorageInput, 7});
+        emit(m, kOpVariable, {9, 11, kStorageInput});
+        emit(m, kOpFunction, {1, 4, 0, 2});
+        emit(m, kOpLabel, {12});
+        emit(m, kOpLoad, {7, 14, 11});
+        emit(m, kOpReturn, {});
+        emit(m, kOpFunctionEnd, {});
+
+        std::vector<uint32_t> lowered;
+        EXPECT_FALSE(LowerStructIoVariables(m.data(), m.size(), &lowered));
+        EXPECT_TRUE(lowered.empty());
+    }
+}
+
+TEST(SpirvStructIoLowerTest, RejectsMalformedShortEntryPoint) {
+    auto m = spvHeader(20);
+    // Word count 3 (< 4): missing name string.
+    emit(m, kOpEntryPoint, {0, 4});
     emit(m, kOpDecorate, {11, kDecLocation, 0});
     emit(m, kOpTypeVoid, {1});
     emit(m, kOpTypeFunction, {2, 1});

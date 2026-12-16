@@ -50,8 +50,6 @@ constexpr uint16_t kOpDecorate = 71;
 constexpr uint16_t kOpMemberDecorate = 72;
 constexpr uint16_t kOpCompositeConstruct = 80;
 constexpr uint16_t kOpCompositeExtract = 81;
-constexpr uint16_t kOpCopyObject = 83;
-constexpr uint16_t kOpDecorateString = 5632;
 
 // SPIR-V storage classes.
 constexpr uint32_t kStorageInput = 1;
@@ -137,6 +135,15 @@ bool isPropagatedLeafDecoration(uint32_t dec) {
         default:
             return false;
     }
+}
+
+bool isTypeConstantOrLaterOpcode(uint16_t op) {
+    // SPIR-V §2.4: Annotations must precede all type declarations (OpTypeVoid=19..
+    // OpTypeForwardPointer=39 plus extension types), constants (OpConstantTrue=41..
+    // OpSpecConstantOp=52, OpUndef=1), global OpVariable, and OpFunction.
+    return (op >= 19 && op <= 39) || (op >= 41 && op <= 52) || op == kOpVariable ||
+           op == kOpFunction || op == 1 || op == 322 || op == 327 || op == 4419 || op == 4420 ||
+           op == 4456 || op == 4472 || op == 5341;
 }
 
 void appendInst(std::vector<uint32_t>& out, uint16_t opcode,
@@ -230,6 +237,8 @@ bool flattenStructType(
                     memberHasLocation = true;
                 } else if (isPropagatedLeafDecoration(d.kind)) {
                     mergedDecs.push_back(d);
+                } else {
+                    return false;
                 }
             }
         }
@@ -458,7 +467,7 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
 
     std::unordered_map<uint32_t, LoweredVar> lowered;
     for (const auto& rc : rawCandidates) {
-        bool hasBuiltIn = false;
+        bool unsupportedDec = false;
         bool hasLocation = false;
         uint32_t baseLocation = 0;
         std::vector<Decoration> propagated;
@@ -466,7 +475,7 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
         if (auto dIt = varDecs.find(rc.varId); dIt != varDecs.end()) {
             for (const auto& d : dIt->second) {
                 if (d.kind == kDecBuiltIn) {
-                    hasBuiltIn = true;
+                    unsupportedDec = true;
                     break;
                 }
                 if (d.kind == kDecLocation && !d.literals.empty()) {
@@ -474,10 +483,13 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
                     hasLocation = true;
                 } else if (isPropagatedLeafDecoration(d.kind)) {
                     propagated.push_back(d);
+                } else {
+                    unsupportedDec = true;
+                    break;
                 }
             }
         }
-        if (hasBuiltIn) continue;
+        if (unsupportedDec) continue;
 
         LoweredVar lv;
         lv.varId = rc.varId;
@@ -505,7 +517,6 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
             case kOpEntryPoint:
             case kOpName:
             case kOpDecorate:
-            case kOpDecorateString:
                 break;
             case kOpVariable:
                 // Only allowed as the variable's own definition (word 2).
@@ -596,6 +607,9 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
         switch (inst.opcode) {
             case kOpEntryPoint: {
                 // Layout: [op|wc, executionModel, entryPointId, nameString..., interfaceIds...]
+                if (inst.wordCount < 4) {
+                    return false;
+                }
                 size_t nameEnd = 3;
                 while (nameEnd < inst.wordCount) {
                     const uint32_t sw = w[nameEnd++];
@@ -625,7 +639,6 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
                 out.insert(out.end(), w, w + inst.wordCount);
                 break;
             case kOpDecorate:
-            case kOpDecorateString:
                 if (inst.wordCount >= 2) {
                     auto it = lowered.find(w[1]);
                     if (it != lowered.end()) {
@@ -698,7 +711,7 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
                         const FlattenedLeaf& leaf = it->second.leaves[resolved->first];
                         const size_t consumed = resolved->second;
                         if (4 + consumed == inst.wordCount) {
-                            appendInst(out, kOpCopyObject, {w[1], w[2], leaf.varId});
+                            appendInst(out, kOpAccessChain, {w[1], w[2], leaf.varId});
                         } else {
                             std::vector<uint32_t> ops = {w[1], w[2], leaf.varId};
                             ops.insert(ops.end(), w + 4 + consumed, w + inst.wordCount);
@@ -743,10 +756,7 @@ bool LowerStructIoVariables(const uint32_t* words, size_t wordCount,
         while (insertPos < out.size()) {
             const uint16_t wc = static_cast<uint16_t>(out[insertPos] >> 16);
             const uint16_t op = static_cast<uint16_t>(out[insertPos] & 0xFFFFu);
-            if (op == kOpTypeBool || op == kOpTypeInt || op == kOpTypeFloat ||
-                op == kOpTypeVector || op == kOpTypeMatrix || op == kOpTypeArray ||
-                op == kOpTypeStruct || op == kOpTypePointer || op == kOpConstant ||
-                op == kOpVariable || op == kOpFunction) {
+            if (isTypeConstantOrLaterOpcode(op)) {
                 break;
             }
             insertPos += wc;

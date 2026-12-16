@@ -430,6 +430,9 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
                       const struct stream_renderer_import_data* importData);
     bool importColorBuffer(HandleType handle, const struct stream_renderer_handle* importHandle,
                            const struct stream_renderer_import_data* importData);
+    bool importColorBufferLocked(HandleType handle,
+                                 const struct stream_renderer_handle* importHandle,
+                                 const struct stream_renderer_import_data* importData);
 
     void createGraphicsProcessResources(uint64_t puid);
 
@@ -592,7 +595,8 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
     void onLastColorBufferRef(uint32_t handle);
 
     IColorBufferRef findColorBuffer(HandleType p_colorbuffer) override;
-    bool ensureExternalColorBuffer(HandleType p_colorbuffer);
+    IColorBufferRef findColorBufferLocked(HandleType p_colorbuffer);
+    bool ensureExternalColorBufferLocked(HandleType p_colorbuffer);
     void openColorBufferByWindow(uint32_t colorBufferHandle) override;
     bool closeColorBufferByWindow(uint32_t colorBufferHandle) override;
     uint32_t genHandleLocked() override;
@@ -2338,11 +2342,10 @@ int FrameBuffer::Impl::openColorBuffer(HandleType p_colorbuffer) {
     // needed.
     if (m_refCountPipeEnabled) return 0;
 
-    ensureExternalColorBuffer(p_colorbuffer);
-
     RenderThreadInfo* tInfo = RenderThreadInfo::get();
 
     AutoLock mutex(m_lock);
+    ensureExternalColorBufferLocked(p_colorbuffer);
 
     {
         AutoLock colorBuffermapLock(m_colorBufferMapLock);
@@ -2429,10 +2432,9 @@ bool FrameBuffer::Impl::importBuffer(
     return true;
 }
 
-bool FrameBuffer::Impl::importColorBuffer(
+bool FrameBuffer::Impl::importColorBufferLocked(
     HandleType handle, const struct stream_renderer_handle* importHandle,
     const struct stream_renderer_import_data* importData) {
-    AutoLock mutex(m_lock);
     sweepColorBuffersLocked();
 
     AutoLock colorBufferMapLock(m_colorBufferMapLock);
@@ -2451,6 +2453,13 @@ bool FrameBuffer::Impl::importColorBuffer(
 
     registerColorBufferLocked(handle, std::move(cb));
     return true;
+}
+
+bool FrameBuffer::Impl::importColorBuffer(
+    HandleType handle, const struct stream_renderer_handle* importHandle,
+    const struct stream_renderer_import_data* importData) {
+    AutoLock mutex(m_lock);
+    return importColorBufferLocked(handle, importHandle, importData);
 }
 
 bool FrameBuffer::Impl::closeColorBufferLocked(HandleType p_colorbuffer, bool forced) {
@@ -2718,7 +2727,7 @@ void FrameBuffer::Impl::readColorBuffer(HandleType p_colorbuffer, int x, int y, 
 
     AutoLock mutex(m_lock);
 
-    IColorBufferRef colorBuffer = findColorBuffer(p_colorbuffer);
+    IColorBufferRef colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return;
@@ -2746,7 +2755,7 @@ void FrameBuffer::Impl::readColorBufferYUV(HandleType p_colorbuffer, int x, int 
                                            int height, void* outPixels, uint32_t outPixelsSize) {
     AutoLock mutex(m_lock);
 
-    auto colorBuffer = findColorBuffer(p_colorbuffer);
+    auto colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return;
@@ -2779,7 +2788,7 @@ bool FrameBuffer::Impl::updateColorBuffer(HandleType p_colorbuffer, int x, int y
 
     AutoLock mutex(m_lock);
 
-    auto colorBuffer = findColorBuffer(p_colorbuffer);
+    auto colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return false;
@@ -3218,7 +3227,8 @@ void FrameBuffer::Impl::dispatchPostCallbacks(HandleType postedColorBufferHandle
                 continue;
             }
             sourceColorBuffer =
-                std::static_pointer_cast<ColorBuffer>(findColorBuffer(displayColorBufferHandle));
+                std::static_pointer_cast<ColorBuffer>(
+                    findColorBufferLocked(displayColorBufferHandle));
             if (!sourceColorBuffer) {
                 GFXSTREAM_ERROR("Failed to find ColorBuffer %d, skip onPost",
                                 displayColorBufferHandle);
@@ -3405,7 +3415,7 @@ int FrameBuffer::Impl::getScreenshot(unsigned int nChannels, unsigned int* width
     if (displayId == 0) {
         cb = m_lastPostedColorBuffer;
     }
-    IColorBufferRef colorBuffer = findColorBuffer(cb);
+    IColorBufferRef colorBuffer = findColorBufferLocked(cb);
     if (!colorBuffer) {
         *width = 0;
         *height = 0;
@@ -4202,7 +4212,7 @@ void FrameBuffer::Impl::lockGlobalState() { lock(); }
 
 void FrameBuffer::Impl::unlockGlobalState() { unlock(); }
 
-bool FrameBuffer::Impl::ensureExternalColorBuffer(HandleType p_colorbuffer) {
+bool FrameBuffer::Impl::ensureExternalColorBufferLocked(HandleType p_colorbuffer) {
 #if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
     {
         AutoLock colorBufferMapLock(m_colorBufferMapLock);
@@ -4210,6 +4220,9 @@ bool FrameBuffer::Impl::ensureExternalColorBuffer(HandleType p_colorbuffer) {
             return true;
         }
     }
+    // Caller holds m_lock, serializing resolveExternalAhb() + m_colorbuffers insertion against
+    // external release callbacks calling closeColorBuffer() (which acquire m_lock after dropping
+    // their own lock, so lock ordering is strictly one-way).
     ExternalAhbInfo info{};
     if (!ExternalObjectManager::get()->resolveExternalAhb(p_colorbuffer, &info) || !info.ahb) {
         return false;
@@ -4227,7 +4240,16 @@ bool FrameBuffer::Impl::ensureExternalColorBuffer(HandleType p_colorbuffer) {
         importData.info_3d.offsets[3] = static_cast<uint32_t>(info.acquireFenceFd) + 1;
     }
 
-    const bool ok = importColorBuffer(p_colorbuffer, &importHandle, &importData);
+    const bool ok = importColorBufferLocked(p_colorbuffer, &importHandle, &importData);
+    if (ok && !m_refCountPipeEnabled) {
+        // Account for the external owner's single closeColorBuffer() on release so refcount does
+        // not underflow from 0 when imported lazily without a prior openColorBuffer().
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        auto it = m_colorbuffers.find(p_colorbuffer);
+        if (it != m_colorbuffers.end() && it->second.refcount == 0) {
+            it->second.refcount = 1;
+        }
+    }
     AHardwareBuffer_release(static_cast<AHardwareBuffer*>(info.ahb));
     if (info.acquireFenceFd >= 0) {
         close(info.acquireFenceFd);
@@ -4239,7 +4261,7 @@ bool FrameBuffer::Impl::ensureExternalColorBuffer(HandleType p_colorbuffer) {
 #endif
 }
 
-IColorBufferRef FrameBuffer::Impl::findColorBuffer(HandleType p_colorbuffer) {
+IColorBufferRef FrameBuffer::Impl::findColorBufferLocked(HandleType p_colorbuffer) {
     {
         AutoLock colorBufferMapLock(m_colorBufferMapLock);
         auto it = m_colorbuffers.find(p_colorbuffer);
@@ -4247,7 +4269,7 @@ IColorBufferRef FrameBuffer::Impl::findColorBuffer(HandleType p_colorbuffer) {
             return std::dynamic_pointer_cast<ColorBuffer>(it->second.cb);
         }
     }
-    if (!ensureExternalColorBuffer(p_colorbuffer)) {
+    if (!ensureExternalColorBufferLocked(p_colorbuffer)) {
         return nullptr;
     }
     AutoLock colorBufferMapLock(m_colorBufferMapLock);
@@ -4256,6 +4278,18 @@ IColorBufferRef FrameBuffer::Impl::findColorBuffer(HandleType p_colorbuffer) {
         return nullptr;
     }
     return std::dynamic_pointer_cast<ColorBuffer>(it->second.cb);
+}
+
+IColorBufferRef FrameBuffer::Impl::findColorBuffer(HandleType p_colorbuffer) {
+    {
+        AutoLock colorBufferMapLock(m_colorBufferMapLock);
+        auto it = m_colorbuffers.find(p_colorbuffer);
+        if (it != m_colorbuffers.end()) {
+            return std::dynamic_pointer_cast<ColorBuffer>(it->second.cb);
+        }
+    }
+    AutoLock mutex(m_lock);
+    return findColorBufferLocked(p_colorbuffer);
 }
 
 void FrameBuffer::Impl::openColorBufferByWindow(uint32_t colorBufferHandle) {
@@ -4579,7 +4613,7 @@ int FrameBuffer::Impl::getDisplayActiveConfig() {
 bool FrameBuffer::Impl::flushColorBufferFromVk(HandleType colorBufferHandle) {
     AutoLock mutex(m_lock);
     ColorBufferPtr colorBuffer =
-        std::static_pointer_cast<ColorBuffer>(findColorBuffer(colorBufferHandle));
+        std::static_pointer_cast<ColorBuffer>(findColorBufferLocked(colorBufferHandle));
     if (!colorBuffer) {
         GFXSTREAM_ERROR("%s: Failed to find ColorBuffer:%d", __func__, colorBufferHandle);
         return false;
@@ -4592,7 +4626,7 @@ bool FrameBuffer::Impl::flushColorBufferFromVkBytes(HandleType colorBufferHandle
     AutoLock mutex(m_lock);
 
     ColorBufferPtr colorBuffer =
-        std::static_pointer_cast<ColorBuffer>(findColorBuffer(colorBufferHandle));
+        std::static_pointer_cast<ColorBuffer>(findColorBufferLocked(colorBufferHandle));
     if (!colorBuffer) {
         GFXSTREAM_ERROR("%s: Failed to find ColorBuffer:%d", __func__, colorBufferHandle);
         return false;
@@ -4607,7 +4641,7 @@ bool FrameBuffer::Impl::invalidateColorBufferForVk(HandleType colorBufferHandle)
     // b/283524158
     // b/273986739
     AutoLock mutex(m_lock);
-    auto colorBuffer = findColorBuffer(colorBufferHandle);
+    auto colorBuffer = findColorBufferLocked(colorBufferHandle);
     if (!colorBuffer) {
         GFXSTREAM_ERROR("Failed to find ColorBuffer: %d", colorBufferHandle);
         return false;
@@ -4619,7 +4653,7 @@ std::optional<BlobDescriptorInfo> FrameBuffer::Impl::exportColorBuffer(
     HandleType colorBufferHandle) {
     AutoLock mutex(m_lock);
 
-    auto colorBuffer = findColorBuffer(colorBufferHandle);
+    auto colorBuffer = findColorBufferLocked(colorBufferHandle);
     if (!colorBuffer) {
         return std::nullopt;
     }
@@ -4770,6 +4804,12 @@ bool FrameBuffer::Impl::setEmulatedEglWindowSurfaceColorBuffer(
     HandleType p_surface, HandleType p_colorbuffer) NO_THREAD_SAFETY_ANALYSIS {
     ENSURE_GL_EMULATION_VALUE(false);
     AutoLock mutex(m_lock);
+    // Pre-resolve under m_lock so EmulationGl::bindColorBufferToWindowSurface hits
+    // m_colorbuffers directly without re-entering m_lock on a miss.
+    if (p_colorbuffer != 0 && !findColorBufferLocked(p_colorbuffer)) {
+        GFXSTREAM_ERROR("bad color buffer handle %d", p_colorbuffer);
+        return false;
+    }
     return m_emulationGl->setEmulatedEglWindowSurfaceColorBuffer(p_surface, p_colorbuffer);
 }
 
@@ -5055,16 +5095,13 @@ ContextHelper* FrameBuffer::Impl::getPbufferSurfaceContextHelper() const {
 bool FrameBuffer::Impl::bindColorBufferToTexture(HandleType colorBufferHandle) {
     ENSURE_GL_EMULATION_VALUE(false);
 
-    IColorBufferRef colorBuffer = findColorBuffer(colorBufferHandle);
-
     AutoLock mutex(m_lock);
+    IColorBufferRef colorBuffer = findColorBufferLocked(colorBufferHandle);
     return m_emulationGl->bindColorBufferToTexture(colorBuffer.get());
 }
 
 bool FrameBuffer::Impl::bindColorBufferToTexture2(HandleType colorBufferHandle) {
     ENSURE_GL_EMULATION_VALUE(false);
-
-    IColorBufferRef colorBuffer = findColorBuffer(colorBufferHandle);
 
     // This is only called when using multi window display
     // It will deadlock when posting from main thread.
@@ -5073,15 +5110,15 @@ bool FrameBuffer::Impl::bindColorBufferToTexture2(HandleType colorBufferHandle) 
         mutex = std::make_unique<AutoLock>(m_lock);
     }
 
+    IColorBufferRef colorBuffer = findColorBufferLocked(colorBufferHandle);
     return m_emulationGl->bindColorBufferToTexture2(colorBuffer.get());
 }
 
 bool FrameBuffer::Impl::bindColorBufferToRenderbuffer(HandleType colorBufferHandle) {
     ENSURE_GL_EMULATION_VALUE(false);
 
-    IColorBufferRef colorBuffer = findColorBuffer(colorBufferHandle);
-
     AutoLock mutex(m_lock);
+    IColorBufferRef colorBuffer = findColorBufferLocked(colorBufferHandle);
     return m_emulationGl->bindColorBufferToRenderbuffer(colorBuffer.get());
 }
 
@@ -5127,7 +5164,7 @@ void FrameBuffer::Impl::swapTexturesAndUpdateColorBuffer(uint32_t p_colorbuffer,
                                                          uint32_t type, uint32_t texturesType,
                                                          uint32_t* textures) {
     AutoLock mutex(m_lock);
-    IColorBufferRef colorBuffer = findColorBuffer(p_colorbuffer);
+    IColorBufferRef colorBuffer = findColorBufferLocked(p_colorbuffer);
     if (!colorBuffer) {
         // bad colorbuffer handle
         return;

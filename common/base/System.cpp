@@ -53,6 +53,10 @@
 #endif // defined(_MSC_VER) || defined(__MINGW64__)
 
 #include <string.h>
+#ifdef __ANDROID__
+#include <mutex>
+#include <unordered_map>
+#endif
 
 using FileSize = uint64_t;
 
@@ -142,6 +146,18 @@ public:
 // soon as possible after the application launch.
 static const TickCountImpl kTickCount;
 
+#ifdef __ANDROID__
+struct AndroidEnvOverrides {
+    std::mutex mutex;
+    std::unordered_map<std::string, std::string> values;
+};
+
+AndroidEnvOverrides& getAndroidEnvOverrides() {
+    static auto* overrides = new AndroidEnvOverrides();
+    return *overrides;
+}
+#endif  // __ANDROID__
+
 }  // namespace
 
 namespace gfxstream {
@@ -156,6 +172,20 @@ std::string getEnvironmentVariable(const std::string& key) {
     } else {
         return Win32UnicodeString::convertToUtf8(value);
     }
+#elif defined(__ANDROID__)
+    {
+        auto& overrides = getAndroidEnvOverrides();
+        std::lock_guard<std::mutex> lock(overrides.mutex);
+        auto it = overrides.values.find(key);
+        if (it != overrides.values.end()) {
+            return it->second;
+        }
+    }
+    const char* value = getenv(key.c_str());
+    if (!value) {
+        value = "";
+    }
+    return std::string(value);
 #else
     const char* value = getenv(key.c_str());
     if (!value) {
@@ -171,6 +201,12 @@ void setEnvironmentVariable(const std::string& key, const std::string& value) {
         StringFormat("%s=%s", key, value);
     // Note: this leaks the result of release().
     _wputenv(Win32UnicodeString(envStr).release());
+#elif defined(__ANDROID__)
+    // Avoid POSIX setenv()/unsetenv() in multithreaded Android processes (UB).
+    // Empty values remain in the map as "" to mask any inherited process env var.
+    auto& overrides = getAndroidEnvOverrides();
+    std::lock_guard<std::mutex> lock(overrides.mutex);
+    overrides.values[key] = value;
 #else
     if (value.empty()) {
         unsetenv(key.c_str());

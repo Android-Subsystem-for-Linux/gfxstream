@@ -137,12 +137,11 @@ public:
     }
 
    private:
-    void flushToHost() {
+    int flushToHost() {
         if (m_hostFlush) {
-            m_hostFlush(m_hostFlushOpaque);
-        } else {
-            m_stream->flush();
+            return m_hostFlush(m_hostFlushOpaque);
         }
+        return m_stream->flush();
     }
 
     bool tryUploadTex2DShared(bool isSubImage, GLenum target, GLint level, GLint internalOrX,

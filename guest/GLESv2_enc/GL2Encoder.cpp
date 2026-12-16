@@ -2845,13 +2845,18 @@ bool GL2Encoder::tryUploadTex2DShared(bool isSubImage, GLenum target, GLint leve
 
     auto* consumedAtomic = reinterpret_cast<std::atomic<uint64_t>*>(m_stagingBase);
     if (consumedAtomic->load(std::memory_order_acquire) < needConsumed) {
-        flushToHost();
+        if (flushToHost() != 0) {
+            return false;
+        }
         unsigned spins = 0;
         while (consumedAtomic->load(std::memory_order_acquire) < needConsumed) {
             if (++spins < 64) {
                 sched_yield();
             } else {
                 usleep(100);
+                if (spins % 1024 == 0 && flushToHost() != 0) {
+                    return false;
+                }
             }
         }
     }

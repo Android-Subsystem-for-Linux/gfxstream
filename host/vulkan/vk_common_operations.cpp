@@ -538,7 +538,7 @@ int VkEmulation::getSelectedGpuIndex(
             GFXSTREAM_INFO("Selecting GPU (%s) at index %d.",
                            deviceInfos[enforceGpuIndex].physdevProps.deviceName, enforceGpuIndex);
         } else {
-            GFXSTREAM_WARNING("Could not select the GPU with ANDROID_EMU_VK_GPU_SELECT.");
+            GFXSTREAM_WARNING("Could not select the GPU with %s.", EnvVarSelectGpu);
             enforceGpuIndex = -1;
         }
     }
