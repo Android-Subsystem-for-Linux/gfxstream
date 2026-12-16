@@ -76,10 +76,14 @@ void GLESv2Context::init(bool nativeTextureDecompressionEnabled, bool programBin
         setVertexArrayObject(0);
         setAttribute0value(0.0, 0.0, 0.0, 1.0);
 
+        const char* hostRenderer = (const char*)dispatcher().glGetString(GL_RENDERER);
+        if (hostRenderer && strstr(hostRenderer, "Adreno") != nullptr) {
+            setHostRendererIsAdreno(true);
+        }
         buildStrings(m_glesMajorVersion,
                      m_glesMinorVersion,
                      (const char*)dispatcher().glGetString(GL_VENDOR),
-                     (const char*)dispatcher().glGetString(GL_RENDERER),
+                     hostRenderer,
                      (const char*)dispatcher().glGetString(GL_VERSION),
                      sPickVersionStringPart(m_glesMajorVersion, m_glesMinorVersion));
         if (m_glesMajorVersion > 2 && !isGles2Gles()) {
@@ -840,6 +844,9 @@ static void InitExtensionString(GLSupport& glSupport, std::string& ext) {
     if (glSupport.GL_EXT_TEXTURE_FORMAT_BGRA8888) {
         ext += "GL_EXT_texture_format_BGRA8888 GL_APPLE_texture_format_BGRA8888 ";
     }
+    if (glSupport.ext_GL_EXT_read_format_bgra) {
+        ext += "GL_EXT_read_format_bgra ";
+    }
     if (glSupport.ext_GL_EXT_texture_buffer) {
         ext += "GL_EXT_texture_buffer ";
     }
@@ -851,6 +858,9 @@ static void InitExtensionString(GLSupport& glSupport, std::string& ext) {
     }
     if (glSupport.ext_GL_EXT_clip_cull_distance) {
         ext += "GL_EXT_clip_cull_distance ";
+    }
+    if (glSupport.ext_GL_KHR_texture_compression_astc_ldr && glSupport.hasAstcSupport) {
+        ext += "GL_KHR_texture_compression_astc_ldr ";
     }
 }
 

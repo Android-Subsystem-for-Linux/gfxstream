@@ -7,6 +7,21 @@ package(
 )
 
 cc_library(
+    name = "adreno_shader_workaround",
+    srcs = [
+        "adreno_shader_workaround.cpp",
+    ],
+    hdrs = [
+        "adreno_shader_workaround.h",
+    ],
+    copts = GFXSTREAM_HOST_COPTS,
+    includes = ["."],
+    deps = [
+        "//common/utils:gfxstream_glsl_preprocess",
+    ],
+)
+
+cc_library(
     name = "gles_v2_translator_static",
     srcs = [
         "angle_shader_parser.cpp",
@@ -18,7 +33,10 @@ cc_library(
         "shader_parser.cpp",
         "shader_validator.cpp",
         "transform_feedback_data.cpp",
-    ] + glob(["*.h"]),
+    ] + glob(
+        ["*.h"],
+        exclude = ["adreno_shader_workaround.h"],
+    ),
     hdrs = [
         "gles_v30_imp.cpp",
         "gles_v31_imp.cpp",
@@ -33,6 +51,7 @@ cc_library(
     linkopts = GFXSTREAM_HOST_LINKOPTS,
     local_defines = GFXSTREAM_HOST_DEFINES,
     deps = [
+        ":adreno_shader_workaround",
         "//common/base:gfxstream_common_base",
         "//common/logging:gfxstream_common_logging",
         "//host/common:gfxstream_host_common",
