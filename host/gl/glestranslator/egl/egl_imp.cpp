@@ -1029,10 +1029,8 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
                                   stream));
     if(ctx->nativeType()) {
         return dpy->addContext(ctx);
-    } else {
-        iface->deleteGLESContext(glesCtx);
     }
-
+    // ~EglContext releases glesCtx.
     return EGL_NO_CONTEXT;
 }
 

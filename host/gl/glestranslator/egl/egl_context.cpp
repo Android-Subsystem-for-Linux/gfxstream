@@ -124,6 +124,12 @@ EglContext::EglContext(EglDisplay *dpy,
 
 EglContext::~EglContext()
 {
+    // The native driver refused the context: nothing was attached to a share
+    // group and there is no native context to make current for the teardown.
+    if (!m_native) {
+        g_eglInfo->getIface(version())->deleteGLESContext(m_glesContext);
+        return;
+    }
     ThreadInfo* thread = getThreadInfo();
     // get the current context
     EglContext* rebindCtx = thread->eglContext.get();

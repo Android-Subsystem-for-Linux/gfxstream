@@ -16,6 +16,7 @@
 
 #include "egl_os_api.h"
 
+#include <atomic>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -296,15 +297,22 @@ public:
                     EGLContext context) :
         mDispatcher(dispatcher),
         mDisplay(display),
-        mNativeCtx(context) { }
+        mNativeCtx(context) {
+        sLiveCount.fetch_add(1, std::memory_order_relaxed);
+    }
 
     virtual ~EglOsEglContext() {
         D("%s %p\n", __FUNCTION__, mNativeCtx);
         mDispatcher->ensureThreadInitialized();
+        sLiveCount.fetch_sub(1, std::memory_order_relaxed);
         if (!mDispatcher->eglDestroyContext(mDisplay, mNativeCtx)) {
             // TODO: print a better error message
         }
     }
+
+    // Native contexts currently owned by the translator, reported when the
+    // driver refuses a new one.
+    static int liveCount() { return sLiveCount.load(std::memory_order_relaxed); }
 
     EGLContext context() const {
         return mNativeCtx;
@@ -315,6 +323,7 @@ private:
     EglOsEglDispatcher* mDispatcher = nullptr;
     EGLDisplay mDisplay;
     EGLContext mNativeCtx;
+    static inline std::atomic<int> sLiveCount{0};
 };
 
 class EglOsEglSurface : public EglOS::Surface {
@@ -755,6 +764,13 @@ EglOsEglDisplay::createContext(EGLint profileMask,
             nativeSharedCtx ? nativeSharedCtx->context() : nullptr,
             attributes.data());
     CHECK_EGL_ERR
+    if (newNativeCtx == EGL_NO_CONTEXT) {
+        GFXSTREAM_ERROR("%s: eglCreateContext failed (err=0x%x, cfg=%p, share=%p, live=%d)",
+                        __func__, mDispatcher.eglGetError(), eglConfig,
+                        nativeSharedCtx ? nativeSharedCtx->context() : nullptr,
+                        EglOsEglContext::liveCount());
+        return nullptr;
+    }
     std::shared_ptr<Context> res =
         std::make_shared<EglOsEglContext>(
             &mDispatcher, mDisplay, newNativeCtx);
