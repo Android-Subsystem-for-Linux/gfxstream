@@ -777,6 +777,7 @@ class VkDecoderGlobalState {
                                 VkBool32 waitAll, uint64_t timeout);
     VkResult on_vkResetFences(gfxstream::base::BumpPool* pool, VkSnapshotApiCallHandle apiCallHandle,
                               VkDevice device, uint32_t fenceCount, const VkFence* pFences);
+    VkResult on_vkGetFenceFdKHR(VkDevice device, const VkFenceGetFdInfoKHR* pGetFdInfo, int* pFd);
     void on_vkDestroyFence(gfxstream::base::BumpPool* pool, VkSnapshotApiCallHandle apiCallHandle,
                            VkDevice device, VkFence fence, const VkAllocationCallbacks* pAllocator);
 

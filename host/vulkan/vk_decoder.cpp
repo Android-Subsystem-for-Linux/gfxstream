@@ -13198,7 +13198,7 @@ size_t VkDecoder::Impl::decode(void* buf, size_t len, IOStream* ioStream,
                 VkResult vkGetFenceFdKHR_VkResult_return = VK_ERROR_OUT_OF_HOST_MEMORY;
                 if (CC_LIKELY(vk)) {
                     vkGetFenceFdKHR_VkResult_return =
-                        vk->vkGetFenceFdKHR(unboxed_device, pGetFdInfo, pFd);
+                        m_state->on_vkGetFenceFdKHR(device, pGetFdInfo, pFd);
                 }
                 if ((vkGetFenceFdKHR_VkResult_return) == VK_ERROR_DEVICE_LOST)
                     m_state->on_DeviceLost();
