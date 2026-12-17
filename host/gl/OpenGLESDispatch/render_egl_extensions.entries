@@ -18,6 +18,7 @@ EGLint eglGetMaxGLESVersion(EGLDisplay display);
 void eglBlitFromCurrentReadBufferANDROID(EGLDisplay display, EGLImageKHR image);
 void* eglSetImageFenceANDROID(EGLDisplay display, EGLImageKHR image);
 void eglWaitImageFenceANDROID(EGLDisplay display, void* fence);
+EGLBoolean eglImportImageFenceFDANDROID(EGLDisplay display, EGLImageKHR image, EGLint fenceFd);
 EGLBoolean eglQueryVulkanInteropSupportANDROID(void);
 EGLBoolean eglGetSyncAttribKHR(EGLDisplay display, EGLSync sync, EGLint attribute, EGLint *value);
 EGLint eglDupNativeFenceFDANDROID(EGLDisplay display, EGLSyncKHR sync);
