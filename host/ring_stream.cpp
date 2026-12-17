@@ -210,7 +210,32 @@ RingStream::RingStream(const AsgConsumerCreateInfo& info, size_t bufsize) :
     mBufSize(info.buffer_size),
     mExiting(info.exiting) {}
 
-RingStream::~RingStream() = default;
+RingStream::~RingStream() {
+    notifyGuestUnconditional();
+}
+
+void RingStream::maybeNotifyGuest() {
+    if (!mCallbacks.notifyGuest) {
+        return;
+    }
+    // Dekker SEQ_CST pair with guest AddressSpaceStream::waitHost():
+    // ring updates precede this fence; guest stores NEED_NOTIFY before rechecking ring state.
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(mContext.guest_state, __ATOMIC_ACQUIRE) == ASG_GUEST_STATE_NEED_NOTIFY) {
+        if (__atomic_exchange_n(mContext.guest_state, ASG_GUEST_STATE_ACTIVE, __ATOMIC_ACQ_REL) ==
+            ASG_GUEST_STATE_NEED_NOTIFY) {
+            mGuestJustNotified = true;
+            mCallbacks.notifyGuest();
+        }
+    }
+}
+
+void RingStream::notifyGuestUnconditional() {
+    if (mCallbacks.notifyGuest) {
+        __atomic_store_n(mContext.guest_state, ASG_GUEST_STATE_ACTIVE, __ATOMIC_RELEASE);
+        mCallbacks.notifyGuest();
+    }
+}
 
 void RingStream::reloadRingConfig() {
     *mContext.ring_config = mSavedRingConfig;
@@ -292,6 +317,8 @@ int RingStream::commitBuffer(size_t size) {
             &mContext.from_host_large_xfer.view,
             data + sent, todo, 1);
 
+        maybeNotifyGuest();
+
         sent += todo;
     }
 
@@ -333,14 +360,19 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
     constexpr uint32_t kFastSpinBatch = 32;
     // Stay in userspace spin across consecutive intra-frame command batches
     // (avoiding CONTEXT_PING ioctls + eventfd wakeups on every 4 KiB flush),
-    // then immediately sleep on eventfd once a frame goes idle.
+    // and extend once after waking a sleeping guest so the guest's next command
+    // arrives without double-sleep ping-pong; then sleep immediately on idle.
     constexpr auto kUserspaceSpinBudget = std::chrono::microseconds(200);
+    constexpr auto kPostWakeSpinBudget = std::chrono::microseconds(600);
+    const auto spinBudget = mGuestJustNotified ? kPostWakeSpinBudget : kUserspaceSpinBudget;
+    mGuestJustNotified = false;
     uint32_t spins = 0;
     bool spinTimerStarted = false;
     std::chrono::steady_clock::time_point spinStart;
 
     if (isExiting()) {
         __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+        notifyGuestUnconditional();
         return nullptr;
     }
 
@@ -367,12 +399,14 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
 
         if (isExiting()) {
             __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+            notifyGuestUnconditional();
             mAbortedReadForSnapshot.store(false, std::memory_order_release);
             return nullptr;
         }
 
         if (__atomic_load_n(&mContext.ring_config->in_error, __ATOMIC_ACQUIRE) != 0) {
             __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+            notifyGuestUnconditional();
             mAbortedReadForSnapshot.store(false, std::memory_order_release);
             return nullptr;
         }
@@ -413,6 +447,7 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
                                     transferMode, ringAvailable);
                     __atomic_store_n(&mContext.ring_config->in_error, 1, __ATOMIC_RELEASE);
                     __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+                    notifyGuestUnconditional();
                     mAbortedReadForSnapshot.store(false, std::memory_order_release);
                     return nullptr;
             }
@@ -432,6 +467,7 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
 
             if (isExiting()) {
                 __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+                notifyGuestUnconditional();
                 mAbortedReadForSnapshot.store(false, std::memory_order_release);
                 return nullptr;
             }
@@ -448,7 +484,7 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
                 CpuRelax();
                 continue;
             }
-            if ((now - spinStart) < kUserspaceSpinBudget) {
+            if ((now - spinStart) < spinBudget) {
                 CpuRelax();
                 continue;
             }
@@ -461,6 +497,7 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
 
             if (isExiting()) {
                 __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+                notifyGuestUnconditional();
                 mAbortedReadForSnapshot.store(false, std::memory_order_release);
                 return nullptr;
             }
@@ -499,6 +536,7 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
                     case AsgOnUnavailableReadStatus::kExit: {
                         __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT,
                                          __ATOMIC_RELEASE);
+                        notifyGuestUnconditional();
                         mShouldExit.store(true, std::memory_order_release);
                         mAbortedReadForSnapshot.store(false, std::memory_order_release);
                         return nullptr;
@@ -568,6 +606,7 @@ void RingStream::type1Read(
             GFXSTREAM_ERROR("Invalid type1 xfer: offset %u, size %u, buffer_size %u\n",
                             xfer.offset, xfer.size, buffer_size);
             __atomic_store_n(&mContext.ring_config->in_error, 1, __ATOMIC_RELEASE);
+            notifyGuestUnconditional();
             break;
         }
 
@@ -596,6 +635,7 @@ void RingStream::type1Read(
             mContext.to_host, consumedXfers * sizeof(struct asg_type1_xfer), 1);
         __atomic_fetch_add(&mContext.ring_config->host_consumed_pos, consumedBytes,
                            __ATOMIC_RELEASE);
+        maybeNotifyGuest();
     }
 }
 
@@ -651,6 +691,8 @@ void RingStream::type3Read(
             &mContext.to_host_large_xfer.view,
             *current, actuallyRead,
             1, &mContext.ring_config->in_error);
+
+    maybeNotifyGuest();
 
     *current += actuallyRead;
     *count += actuallyRead;
