@@ -16,6 +16,9 @@
 
 #include <memory>
 #include <optional>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "gfxstream/AlignedBuf.h"
 #include "gfxstream/host/address_space_device.h"
@@ -560,6 +563,9 @@ AddressSpaceGraphicsContext::AddressSpaceGraphicsContext(
         .getPtr = [](uint64_t physAddr) {
             return (char*)sAddressSpaceDeviceGetHostPtr(physAddr);
         },
+        .notifyGuest = [this] {
+            notifyGuest();
+        },
       },
       mConsumerInterface(sGlobals()->getConsumerInterface()) {
     if (create.fromSnapshot) {
@@ -628,6 +634,7 @@ AddressSpaceGraphicsContext::~AddressSpaceGraphicsContext() {
         __atomic_store_n(reinterpret_cast<asg_host_state*>(&toHost->state),
                          ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
     }
+    notifyGuest();
     if (mCurrentConsumer) {
         bool hadActivePreSave = false;
         {
@@ -643,6 +650,12 @@ AddressSpaceGraphicsContext::~AddressSpaceGraphicsContext() {
         }
         mConsumerInterface.destroy(mCurrentConsumer);
     }
+#ifndef _WIN32
+    const int guestNotifyFd = mGuestNotifyFd.exchange(-1, std::memory_order_acq_rel);
+    if (guestNotifyFd >= 0) {
+        ::close(guestNotifyFd);
+    }
+#endif
 
     sGlobals()->freeBuffer(mBufferAllocation);
     sGlobals()->freeRingStorage(mRingAllocation);
@@ -700,7 +713,33 @@ void AddressSpaceGraphicsContext::perform(AddressSpaceDevicePingInfo* info) {
     case ASG_GET_CONFIG:
         info->metadata = 0;
         break;
+    case ASG_SET_GUEST_NOTIFY_FD: {
+#ifndef _WIN32
+        const int newFd = static_cast<int>(info->size);
+        int expected = -1;
+        if (newFd >= 0 &&
+            mGuestNotifyFd.compare_exchange_strong(expected, newFd, std::memory_order_acq_rel)) {
+            info->metadata = 0;
+        } else {
+            info->metadata = static_cast<uint64_t>(-1);
+        }
+#else
+        info->metadata = static_cast<uint64_t>(-1);
+#endif
+        break;
     }
+    }
+}
+
+void AddressSpaceGraphicsContext::notifyGuest() {
+#ifndef _WIN32
+    const int fd = mGuestNotifyFd.load(std::memory_order_acquire);
+    if (fd >= 0) {
+        const uint64_t one = 1;
+        const ssize_t ignored = ::write(fd, &one, sizeof(one));
+        (void)ignored;
+    }
+#endif
 }
 
 AsgOnUnavailableReadStatus AddressSpaceGraphicsContext::onUnavailableRead() {

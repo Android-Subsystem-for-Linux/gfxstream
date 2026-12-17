@@ -528,6 +528,46 @@ TEST(RingStreamSyncTest, AddressSpaceDeviceConcurrentPingDestroyAndPreSave) {
     ops.clear();
 }
 
+TEST(RingStreamSyncTest, GuestNotifyWakesOnlyWhenNeededAndOnExit) {
+    std::vector<char> ringStorage(kAsgConsumerRingStorageSize, 0);
+    std::vector<char> auxBuffer(kAsgWriteBufferSize, 0);
+    std::atomic<int> notifyCount{0};
+    std::atomic<bool> exiting{false};
+
+    AsgConsumerCreateInfo info = {};
+    info.version = 1;
+    info.ring_storage = ringStorage.data();
+    info.buffer = auxBuffer.data();
+    info.buffer_size = static_cast<uint32_t>(auxBuffer.size());
+    info.buffer_flush_interval = static_cast<uint32_t>(kAsgWriteStepSize);
+    info.exiting = &exiting;
+    info.callbacks.onUnavailableRead = []() { return AsgOnUnavailableReadStatus::kExit; };
+    info.callbacks.getPtr = [](uint64_t) -> char* { return nullptr; };
+    info.callbacks.notifyGuest = [&]() { notifyCount.fetch_add(1, std::memory_order_acq_rel); };
+
+    RingStream stream(info, 4096);
+    auto* fromHost = reinterpret_cast<struct ring_buffer*>(
+        ringStorage.data() + offsetof(struct asg_ring_storage, from_host_large_xfer));
+    auto* guestState = reinterpret_cast<asg_guest_state*>(&fromHost->state);
+
+    // Active guest: commitBuffer writes reply without firing notifyGuest.
+    __atomic_store_n(guestState, ASG_GUEST_STATE_ACTIVE, __ATOMIC_SEQ_CST);
+    const uint32_t reply1 = 0x11223344u;
+    ASSERT_EQ(stream.writeFully(&reply1, sizeof(reply1)), 0);
+    EXPECT_EQ(notifyCount.load(std::memory_order_acquire), 0);
+
+    // Waiting guest: commitBuffer transitions NEED_NOTIFY -> ACTIVE and wakes once.
+    __atomic_store_n(guestState, ASG_GUEST_STATE_NEED_NOTIFY, __ATOMIC_SEQ_CST);
+    const uint32_t reply2 = 0x55667788u;
+    ASSERT_EQ(stream.writeFully(&reply2, sizeof(reply2)), 0);
+    EXPECT_EQ(notifyCount.load(std::memory_order_acquire), 1);
+    EXPECT_EQ(__atomic_load_n(guestState, __ATOMIC_ACQUIRE), ASG_GUEST_STATE_ACTIVE);
+
+    // Host exit always wakes any blocked guest unconditionally.
+    stream.requestExit();
+    EXPECT_EQ(notifyCount.load(std::memory_order_acquire), 2);
+}
+
 }  // namespace
 }  // namespace host
 }  // namespace gfxstream

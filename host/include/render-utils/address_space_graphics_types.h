@@ -52,11 +52,14 @@ using OnUnavailableReadCallback = std::function<AsgOnUnavailableReadStatus()>;
 using GetPtrCallback =
     std::function<char*(uint64_t)>;
 
+using OnNotifyGuestCallback = std::function<void()>;
+
 using GetConfigCallback = std::function<void()>;
 
 struct ConsumerCallbacks {
     OnUnavailableReadCallback onUnavailableRead;
     GetPtrCallback getPtr;
+    OnNotifyGuestCallback notifyGuest;
 };
 
 static constexpr const size_t kAsgConsumerRingStorageSize = 12288;
