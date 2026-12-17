@@ -152,11 +152,11 @@ EmulatedEglFenceSync::~EmulatedEglFenceSync() {
     removeFromRegistry();
 }
 
-EGLint EmulatedEglFenceSync::wait(uint64_t timeout) {
+EGLint EmulatedEglFenceSync::wait(uint64_t timeout, EGLint flags) {
     incRef();
     EGLint wait_res =
         s_egl.eglClientWaitSyncKHR(mDisplay, mSync,
-                                   EGL_SYNC_FLUSH_COMMANDS_BIT_KHR,
+                                   flags & EGL_SYNC_FLUSH_COMMANDS_BIT_KHR,
                                    timeout);
     decRef();
     return wait_res;

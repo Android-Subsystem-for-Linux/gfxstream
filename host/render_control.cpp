@@ -1149,8 +1149,7 @@ static void rcCreateSyncKHR(EGLenum type,
         }
     }
     const bool allowNativeFenceExport =
-        !hasInputFenceFd &&
-        (type == EGL_SYNC_NATIVE_FENCE_ANDROID || type == EGL_SYNC_FENCE_KHR);
+        !hasInputFenceFd && type == EGL_SYNC_NATIVE_FENCE_ANDROID;
 
     fb->createEmulatedEglFenceSync(type,
                                    destroyWhenSignaled,
@@ -1206,7 +1205,7 @@ static EGLint rcClientWaitSyncKHR(uint64_t handle,
         // This context is then cleaned up when the render thread exits.
     }
 
-    return fenceSync->wait(timeout);
+    return fenceSync->wait(timeout, flags & EGL_SYNC_FLUSH_COMMANDS_BIT_KHR);
 }
 
 static void rcWaitSyncKHR(uint64_t handle,
