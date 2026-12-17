@@ -15,6 +15,9 @@ cc_library(
         # Used for the end2end tests which package all of the guest
         # libraries into a single `testdata` directory for testing.
         "-Wl,-rpath,'$$ORIGIN'",
+        # Bind internal GL calls (glFinish/glGetIntegerv) locally so outer desktop GL
+        # interposers (e.g. MobileGlues) cannot hijack them.
+        "-Wl,-Bsymbolic-functions",
     ],
     deps = [
         "//common/logging:gfxstream_common_logging",
