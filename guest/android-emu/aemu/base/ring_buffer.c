@@ -35,6 +35,7 @@
 #include <windows.h>
 #else
 #include <sched.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -422,6 +423,56 @@ void ring_buffer_yield(void) {
 #endif
 }
 
+static uint64_t ring_buffer_monotonic_ns(void) {
+#ifdef _WIN32
+    return 0;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+#endif
+}
+
+static void ring_buffer_backoff(uint32_t* iter, uint32_t* sleep_us, uint64_t* spin_start_ns) {
+    static const uint32_t kFastSpinIters = 64U;
+    static const uint64_t kUserspaceSpinBudgetNs = 500000ULL;
+    ++(*iter);
+    if (*spin_start_ns != UINT64_MAX) {
+        if (*iter <= kFastSpinIters) {
+            ring_buffer_pause();
+            return;
+        }
+        if (*spin_start_ns == 0) {
+            *spin_start_ns = ring_buffer_monotonic_ns();
+            ring_buffer_pause();
+            return;
+        }
+        if ((*iter & 31U) == 0) {
+            uint64_t now_ns = ring_buffer_monotonic_ns();
+            if (now_ns >= *spin_start_ns && (now_ns - *spin_start_ns) >= kUserspaceSpinBudgetNs) {
+                *spin_start_ns = UINT64_MAX;
+            } else {
+                ring_buffer_pause();
+                return;
+            }
+        } else {
+            ring_buffer_pause();
+            return;
+        }
+    }
+#ifdef _WIN32
+    Sleep((*sleep_us + 999U) / 1000U);
+#else
+    usleep(*sleep_us);
+#endif
+    if ((*iter & 3U) == 0 && *sleep_us < 1000U) {
+        *sleep_us <<= 1;
+        if (*sleep_us > 1000U) {
+            *sleep_us = 1000U;
+        }
+    }
+}
+
 bool ring_buffer_wait_write(
     const struct ring_buffer* r,
     const struct ring_buffer_view* v,
@@ -430,9 +481,12 @@ bool ring_buffer_wait_write(
     bool can_write =
         v ? ring_buffer_view_can_write(r, v, bytes) :
             ring_buffer_can_write(r, bytes);
+    uint32_t iter = 0;
+    uint32_t sleep_us = 50;
+    uint64_t spin_start_ns = 0;
 
     while (!can_write) {
-        ring_buffer_yield();
+        ring_buffer_backoff(&iter, &sleep_us, &spin_start_ns);
         can_write =
             v ? ring_buffer_view_can_write(r, v, bytes) :
                 ring_buffer_can_write(r, bytes);
@@ -449,9 +503,12 @@ bool ring_buffer_wait_read(
     bool can_read =
         v ? ring_buffer_view_can_read(r, v, bytes) :
             ring_buffer_can_read(r, bytes);
+    uint32_t iter = 0;
+    uint32_t sleep_us = 50;
+    uint64_t spin_start_ns = 0;
 
     while (!can_read) {
-        ring_buffer_yield();
+        ring_buffer_backoff(&iter, &sleep_us, &spin_start_ns);
         can_read =
             v ? ring_buffer_view_can_read(r, v, bytes) :
                 ring_buffer_can_read(r, bytes);
