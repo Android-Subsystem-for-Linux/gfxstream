@@ -119,6 +119,11 @@ void glEGLImageTargetRenderbufferStorageOES(void *self, GLenum target, GLeglImag
     return;
 }
 
+extern "C" void glGetBufferPointervOES(GLenum target, GLenum pname, GLvoid** params)
+{
+    glGetBufferPointerv(target, pname, params);
+}
+
 void * getProcAddress(const char * procname)
 {
     // search in GL function table
@@ -126,6 +131,9 @@ void * getProcAddress(const char * procname)
         if (!strcmp(gl2_funcs_by_name[i].name, procname)) {
             return gl2_funcs_by_name[i].proc;
         }
+    }
+    if (!strcmp(procname, "glGetBufferPointervOES")) {
+        return (void*)glGetBufferPointervOES;
     }
     return NULL;
 }
