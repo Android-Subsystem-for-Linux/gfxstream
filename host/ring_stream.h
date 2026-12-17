@@ -57,6 +57,7 @@ class RingStream final : public IOStream {
     void requestExit() {
         mShouldExit.store(true, std::memory_order_release);
         __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+        notifyGuestUnconditional();
     }
 
     void reloadRingConfig();
@@ -73,7 +74,10 @@ class RingStream final : public IOStream {
 
     void type1Read(uint32_t available, char* begin, size_t* count, char** current, const char* ptrEnd);
     void type2Read(uint32_t available, size_t* count, char** current, const char* ptrEnd);
-    void type3Read(uint32_t available, size_t* count, char** current, const char* ptrEnd);
+    void type3Read(uint32_t available, uint32_t transferSize, size_t* count, char** current,
+                   const char* ptrEnd);
+    void maybeNotifyGuest();
+    void notifyGuestUnconditional();
     bool shouldAbortForSnapshot() const;
     bool isExiting() const {
         return mShouldExit.load(std::memory_order_acquire) ||
@@ -103,6 +107,7 @@ class RingStream final : public IOStream {
 
     size_t mXmits = 0;
     size_t mTotalRecv = 0;
+    bool mGuestJustNotified = false;
     bool mBenchmarkEnabled = false;
     std::atomic<bool> mShouldExit{false};
     const std::atomic<bool>* mExiting = nullptr;

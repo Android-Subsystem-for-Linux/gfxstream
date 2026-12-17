@@ -161,6 +161,11 @@ enum asg_command {
 
     // Retrieve the config.
     ASG_GET_CONFIG = 4,
+
+    // Attach a host eventfd signaled whenever the host makes ASG ring progress
+    // while the guest is blocked in ASG_GUEST_STATE_NEED_NOTIFY.
+    // size (in): owned host eventfd; metadata (out): 0 on success.
+    ASG_SET_GUEST_NOTIFY_FD = 5,
 };
 
 } // extern "C"

@@ -110,6 +110,7 @@ class VirtioGpuFrontend {
 
     int exportFence(uint64_t fenceId, struct stream_renderer_handle* handle);
     int vulkanInfo(uint32_t res_handle, struct stream_renderer_vulkan_info* vulkan_info);
+    int setAsgGuestNotifyFd(uint32_t ctx_id, uint32_t res_handle, int event_fd);
 
     void setupWindow(void* nativeWindowHandle, int32_t windowX, int32_t windowY,
                      int32_t windowWidth, int32_t windowHeight, int32_t framebufferWidth,
