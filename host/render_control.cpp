@@ -1149,8 +1149,7 @@ static void rcCreateSyncKHR(EGLenum type,
         }
     }
     const bool allowNativeFenceExport =
-        !hasInputFenceFd &&
-        (type == EGL_SYNC_NATIVE_FENCE_ANDROID || type == EGL_SYNC_FENCE_KHR);
+        !hasInputFenceFd && type == EGL_SYNC_NATIVE_FENCE_ANDROID;
 
     fb->createEmulatedEglFenceSync(type,
                                    destroyWhenSignaled,
