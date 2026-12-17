@@ -760,8 +760,8 @@ void VirtioGpuFrontend::fillCaps(uint32_t set, void* caps) {
             memset(capset, 0, sizeof(*capset));
 
             capset->protocolVersion = 1;
-            capset->ringSize = 12288;
-            capset->bufferSize = 1048576;
+            capset->ringSize = gfxstream::kAsgConsumerRingStorageSize;
+            capset->bufferSize = kAsgWriteBufferSize;
 
             auto* fb = FrameBuffer::getFB();
             if (fb && fb->hasEmulationVk()) {
@@ -856,8 +856,8 @@ void VirtioGpuFrontend::fillCaps(uint32_t set, void* caps) {
                 reinterpret_cast<struct gfxstream::glesCapset*>(caps);
 
             capset->protocolVersion = 1;
-            capset->ringSize = 12288;
-            capset->bufferSize = 1048576;
+            capset->ringSize = gfxstream::kAsgConsumerRingStorageSize;
+            capset->bufferSize = kAsgWriteBufferSize;
             capset->blobAlignment = mPageSize;
             break;
         }
@@ -866,8 +866,8 @@ void VirtioGpuFrontend::fillCaps(uint32_t set, void* caps) {
                 reinterpret_cast<struct gfxstream::composerCapset*>(caps);
 
             capset->protocolVersion = 1;
-            capset->ringSize = 12288;
-            capset->bufferSize = 1048576;
+            capset->ringSize = gfxstream::kAsgConsumerRingStorageSize;
+            capset->bufferSize = kAsgWriteBufferSize;
             capset->blobAlignment = mPageSize;
             break;
         }

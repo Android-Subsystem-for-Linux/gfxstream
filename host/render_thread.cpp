@@ -61,8 +61,9 @@ static bool getBenchmarkEnabledFromEnv() {
     return false;
 }
 
-// Start with a smaller buffer to not waste memory on a low-used render threads.
-static constexpr int kStreamBufferSize = 128 * 1024;
+// Sized above kAsgWriteStepSize (256 KiB) so full Type-1 transfers plus a small
+// partial-packet prefix land directly in ReadBuffer without spilling to RingStream::mReadBuffer.
+static constexpr int kStreamBufferSize = 288 * 1024;
 
 // Requires this many threads on the system available to run unlimited.
 static constexpr int kMinThreadsToRunUnlimited = 5;
