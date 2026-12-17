@@ -88,7 +88,7 @@ ParseGfxstreamFeatures(const int rendererFlags,
     GFXSTREAM_SET_BOOL_FEATURE_ON_CONDITION(
         &features, HostComposition, true);
     GFXSTREAM_SET_BOOL_FEATURE_ON_CONDITION(
-        &features, NativeTextureDecompression, false);
+        &features, NativeTextureDecompression, true);
     GFXSTREAM_SET_BOOL_FEATURE_ON_CONDITION(
         &features, NoDelayCloseColorBuffer, true);
     GFXSTREAM_SET_BOOL_FEATURE_ON_CONDITION(

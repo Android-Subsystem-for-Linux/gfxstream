@@ -919,6 +919,9 @@ GL_APICALL void  GL_APIENTRY glCompileShader(GLuint shader){
 }
 
 GL_APICALL void  GL_APIENTRY glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const GLvoid* pixels);
+void s_glInitTexImage2D(GLenum target, GLint level, GLint internalformat,
+        GLsizei width, GLsizei height, GLint border, GLint samples, GLenum* format,
+        GLenum* type, GLint* internalformat_out);
 
 GL_APICALL void  GL_APIENTRY glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat, GLsizei width, GLsizei height, GLint border, GLsizei imageSize, const GLvoid* data)
 {
@@ -929,6 +932,8 @@ GL_APICALL void  GL_APIENTRY glCompressedTexImage2D(GLenum target, GLint level, 
     auto funcPtr = translator::gles2::glTexImage2D;
 
     if (shouldPassthroughCompressedFormat(ctx, internalformat)) {
+        s_glInitTexImage2D(target, level, internalformat, width, height, border, 0,
+                           nullptr, nullptr, nullptr);
         doCompressedTexImage2DNative(ctx, target, level, internalformat,
                                           width, height, border, imageSize, data);
     } else {
@@ -976,6 +981,9 @@ GL_APICALL void  GL_APIENTRY glCompressedTexSubImage2D(GLenum target, GLint leve
         if (shouldPassthroughCompressedFormat(ctx, format)) {
             doCompressedTexSubImage2DNative(ctx, target, level, xoffset, yoffset,
                                                  width, height, format, imageSize, data);
+            if (texData) {
+                texData->makeDirty();
+            }
         } else {
             doCompressedTexImage2D(ctx, target, level, format,
                     width, height, 0, imageSize, data,
@@ -1043,7 +1051,9 @@ void s_glInitTexImage2D(GLenum target, GLint level, GLint internalformat,
             }
             texData->resetSaveableTexture();
         }
-        texData->makeDirty();
+        if (texData) {
+            texData->makeDirty();
+        }
     }
 
 }
@@ -1072,7 +1082,9 @@ void s_glInitTexImage3D(GLenum target, GLint level, GLint internalformat,
             texData->type = type;
             texData->resetSaveableTexture();
         }
-        texData->makeDirty();
+        if (texData) {
+            texData->makeDirty();
+        }
     }
 }
 
