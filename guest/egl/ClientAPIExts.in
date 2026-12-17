@@ -227,3 +227,7 @@ API_ENTRY(glUnmapBufferOES,
 API_ENTRY(glBufferStorageEXT,
           (GLenum target, GLsizeiptr size, const GLvoid *data, GLbitfield flags),
           (target, size, data, flags))
+
+API_ENTRY(glGetBufferPointervOES,
+          (GLenum target, GLenum pname, GLvoid** params),
+          (target, pname, params))
