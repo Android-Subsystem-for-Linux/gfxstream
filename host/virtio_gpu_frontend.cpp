@@ -317,6 +317,44 @@ int VirtioGpuFrontend::processContextPing(VirtioGpuCtxId ctxId, const uint8_t* c
     return 0;
 }
 
+int VirtioGpuFrontend::setAsgGuestNotifyFd(uint32_t ctx_id, uint32_t res_handle, int event_fd) {
+    if (event_fd < 0) {
+        return -EINVAL;
+    }
+    uint32_t asgId = 0;
+    {
+        std::shared_lock<std::shared_mutex> lock(mStateMutex);
+        auto contextIt = mContexts.find(ctx_id);
+        if (contextIt == mContexts.end()) {
+#if !defined(_WIN32)
+            ::close(event_fd);
+#endif
+            return -ENOENT;
+        }
+        auto asgIdOpt = contextIt->second.FindAddressSpaceGraphicsHandle(res_handle);
+        if (!asgIdOpt) {
+#if !defined(_WIN32)
+            ::close(event_fd);
+#endif
+            return -ENOENT;
+        }
+        asgId = *asgIdOpt;
+    }
+
+    AddressSpaceDevicePingInfo ping = {
+        .size = static_cast<uint64_t>(event_fd),
+        .metadata = ASG_SET_GUEST_NOTIFY_FD,
+    };
+    get_gfxstream_address_space_ops().ping_at_hva(asgId, &ping);
+    if (ping.metadata != 0) {
+#if !defined(_WIN32)
+        ::close(event_fd);
+#endif
+        return -EINVAL;
+    }
+    return 0;
+}
+
 int VirtioGpuFrontend::processAddressSpaceCommand(VirtioGpuCtxId ctxId, const uint8_t* cmd_buffer,
                                                   uint32_t cmd_buffer_size) {
     gfxstream::gfxstreamHeader header = {};

@@ -551,6 +551,131 @@ TEST(RingStreamSyncTest, AddressSpaceDeviceConcurrentPingDestroyAndPreSave) {
     ops.clear();
 }
 
+TEST(RingStreamSyncTest, GuestNotifyWakesOnlyWhenNeededAndOnExit) {
+    std::vector<char> ringStorage(kAsgConsumerRingStorageSize, 0);
+    std::vector<char> auxBuffer(kAsgWriteBufferSize, 0);
+    std::atomic<int> notifyCount{0};
+    std::atomic<bool> exiting{false};
+
+    AsgConsumerCreateInfo info = {};
+    info.version = 1;
+    info.ring_storage = ringStorage.data();
+    info.buffer = auxBuffer.data();
+    info.buffer_size = static_cast<uint32_t>(auxBuffer.size());
+    info.buffer_flush_interval = static_cast<uint32_t>(kAsgWriteStepSize);
+    info.exiting = &exiting;
+    info.callbacks.onUnavailableRead = []() { return AsgOnUnavailableReadStatus::kExit; };
+    info.callbacks.getPtr = [](uint64_t) -> char* { return nullptr; };
+    info.callbacks.notifyGuest = [&]() { notifyCount.fetch_add(1, std::memory_order_acq_rel); };
+
+    RingStream stream(info, 4096);
+    auto* fromHost = reinterpret_cast<struct ring_buffer*>(
+        ringStorage.data() + offsetof(struct asg_ring_storage, from_host_large_xfer));
+    auto* guestState = reinterpret_cast<asg_guest_state*>(&fromHost->state);
+
+    // Active guest: commitBuffer writes reply without firing notifyGuest.
+    __atomic_store_n(guestState, ASG_GUEST_STATE_ACTIVE, __ATOMIC_SEQ_CST);
+    const uint32_t reply1 = 0x11223344u;
+    ASSERT_EQ(stream.writeFully(&reply1, sizeof(reply1)), 0);
+    EXPECT_EQ(notifyCount.load(std::memory_order_acquire), 0);
+
+    // Waiting guest: commitBuffer transitions NEED_NOTIFY -> ACTIVE and wakes once.
+    __atomic_store_n(guestState, ASG_GUEST_STATE_NEED_NOTIFY, __ATOMIC_SEQ_CST);
+    const uint32_t reply2 = 0x55667788u;
+    ASSERT_EQ(stream.writeFully(&reply2, sizeof(reply2)), 0);
+    EXPECT_EQ(notifyCount.load(std::memory_order_acquire), 1);
+    EXPECT_EQ(__atomic_load_n(guestState, __ATOMIC_ACQUIRE), ASG_GUEST_STATE_ACTIVE);
+
+    // Host exit always wakes any blocked guest unconditionally.
+    stream.requestExit();
+    EXPECT_EQ(notifyCount.load(std::memory_order_acquire), 2);
+}
+
+TEST(RingStreamSyncTest, DekkerSeqCstType3NoLostWakeup) {
+    std::vector<char> ringStorage(kAsgConsumerRingStorageSize, 0);
+    std::vector<char> auxBuffer(kTestSmallAuxBufSize, 0);
+
+    std::mutex mu;
+    std::condition_variable cv;
+    bool wakeup = false;
+    bool exiting = false;
+    std::atomic<bool> exitingFlag{false};
+
+    auto info = MakeCreateInfo(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize,
+                               kTestSmallFlushInterval);
+    info.exiting = &exitingFlag;
+    info.callbacks.onUnavailableRead = [&]() {
+        std::unique_lock<std::mutex> lock(mu);
+        cv.wait(lock, [&]() { return wakeup || exiting; });
+        if (exiting) {
+            return AsgOnUnavailableReadStatus::kExit;
+        }
+        wakeup = false;
+        return AsgOnUnavailableReadStatus::kContinue;
+    };
+
+    RingStream stream(info, kTestInitialStreamBufSize);
+    auto guestCtx = AttachGuestContext(ringStorage.data(), auxBuffer.data(), kTestSmallAuxBufSize);
+
+    constexpr uint32_t kIterations = 500;
+    constexpr uint32_t kChunkWords = 16;
+    constexpr uint32_t kChunkBytes = kChunkWords * sizeof(uint32_t);
+    std::atomic<uint32_t> receivedCount{0};
+    std::thread consumer([&]() {
+        std::vector<uint32_t> out(kChunkWords, 0);
+        for (uint32_t i = 0; i < kIterations; ++i) {
+            ASSERT_EQ(stream.read(out.data(), kChunkBytes), kChunkBytes);
+            for (uint32_t w = 0; w < kChunkWords; ++w) {
+                EXPECT_EQ(out[w], (i << 8) | w);
+            }
+            receivedCount.fetch_add(1, std::memory_order_release);
+        }
+    });
+
+    auto maybeNotify = [&]() {
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        if (__atomic_load_n(guestCtx.host_state, __ATOMIC_ACQUIRE) != ASG_HOST_STATE_NEED_NOTIFY) {
+            return;
+        }
+        asg_host_state expected = ASG_HOST_STATE_NEED_NOTIFY;
+        if (__atomic_compare_exchange_n(guestCtx.host_state, &expected, ASG_HOST_STATE_CAN_CONSUME,
+                                        false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            std::lock_guard<std::mutex> lock(mu);
+            wakeup = true;
+            cv.notify_one();
+        }
+    };
+
+    std::vector<uint32_t> payload(kChunkWords, 0);
+    for (uint32_t i = 0; i < kIterations; ++i) {
+        for (uint32_t w = 0; w < kChunkWords; ++w) {
+            payload[w] = (i << 8) | w;
+        }
+        // Mirror guest AddressSpaceStream::writeFullyLarge ordering:
+        // transfer_size(RELEASE) -> transfer_mode(RELEASE) -> ring_buffer_view_write(SEQ_CST) ->
+        // maybeNotifyHost(SEQ_CST fence + ACQUIRE host_state).
+        __atomic_store_n(&guestCtx.ring_config->transfer_size, kChunkBytes, __ATOMIC_RELEASE);
+        __atomic_store_n(&guestCtx.ring_config->transfer_mode, 3u, __ATOMIC_RELEASE);
+        ASSERT_EQ(ring_buffer_view_write(guestCtx.to_host_large_xfer.ring,
+                                         &guestCtx.to_host_large_xfer.view, payload.data(),
+                                         kChunkBytes, 1),
+                  1);
+        maybeNotify();
+        while (ring_buffer_available_read(guestCtx.to_host_large_xfer.ring,
+                                          &guestCtx.to_host_large_xfer.view) != 0) {
+            maybeNotify();
+            std::this_thread::yield();
+        }
+        __atomic_store_n(&guestCtx.ring_config->transfer_mode, 1u, __ATOMIC_RELEASE);
+        if ((i & 15U) == 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(250));
+        }
+    }
+
+    consumer.join();
+    EXPECT_EQ(receivedCount.load(std::memory_order_acquire), kIterations);
+}
+
 }  // namespace
 }  // namespace host
 }  // namespace gfxstream

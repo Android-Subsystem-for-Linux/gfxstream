@@ -105,6 +105,13 @@ enum asg_host_state {
     ASG_HOST_STATE_RENDERING = 4,
 };
 
+// Set by the guest in from_host_large_xfer.ring->state before blocking on the
+// host-to-guest notification eventfd.
+enum asg_guest_state {
+    ASG_GUEST_STATE_ACTIVE = 0,
+    ASG_GUEST_STATE_NEED_NOTIFY = 1,
+};
+
 struct asg_ring_config;
 
 // Each context has a pair of ring buffers for communication
@@ -121,6 +128,7 @@ struct asg_context {
     // shared between the guest and host.
     struct ring_buffer* to_host;
     asg_host_state* host_state;
+    asg_guest_state* guest_state;
     asg_ring_config* ring_config;
     struct ring_buffer_with_view to_host_large_xfer;
     struct ring_buffer_with_view from_host_large_xfer;
@@ -156,6 +164,9 @@ inline struct asg_context asg_context_create(
     res.host_state =
         reinterpret_cast<asg_host_state*>(
             &res.to_host->state);
+    res.guest_state =
+        reinterpret_cast<asg_guest_state*>(
+            &res.from_host_large_xfer.ring->state);
     res.ring_config =
         reinterpret_cast<asg_ring_config*>(
             res.to_host->config);
