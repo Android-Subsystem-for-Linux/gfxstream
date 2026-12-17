@@ -230,10 +230,10 @@ int RingStream::commitBuffer(size_t size) {
     size_t backedOffIters = 0;
     uint32_t sleepUs = 50;
     bool sleeping = false;
-    std::chrono::steady_clock::time_point yieldStart{};
-    bool yieldStarted = false;
+    std::chrono::steady_clock::time_point spinStart{};
+    bool spinStarted = false;
     constexpr size_t kSpinPauseIters = 64;
-    constexpr auto kYieldBudget = std::chrono::milliseconds(2);
+    constexpr auto kUserspaceSpinBudget = std::chrono::microseconds(200);
     constexpr uint32_t kMaxSleepUs = 1000;
     while (sent < size) {
         auto avail = ring_buffer_available_write(
@@ -250,14 +250,15 @@ int RingStream::commitBuffer(size_t size) {
             if (iters <= kSpinPauseIters) {
                 CpuRelax();
             } else if (!sleeping) {
-                if (!yieldStarted) {
-                    yieldStart = std::chrono::steady_clock::now();
-                    yieldStarted = true;
+                if (!spinStarted) {
+                    spinStart = std::chrono::steady_clock::now();
+                    spinStarted = true;
                 } else if ((iters & 31U) == 0 &&
-                           (std::chrono::steady_clock::now() - yieldStart) >= kYieldBudget) {
+                           (std::chrono::steady_clock::now() - spinStart) >=
+                               kUserspaceSpinBudget) {
                     sleeping = true;
                 }
-                ring_buffer_yield();
+                CpuRelax();
             } else {
                 gfxstream::base::sleepUs(sleepUs);
                 ++backedOffIters;
@@ -271,7 +272,7 @@ int RingStream::commitBuffer(size_t size) {
         iters = 0;
         sleepUs = 50;
         sleeping = false;
-        yieldStarted = false;
+        spinStarted = false;
 
         auto remaining = size - sent;
         auto todo = remaining < avail ? remaining : avail;
@@ -319,8 +320,14 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
     uint32_t ringAvailable = 0;
     uint32_t ringLargeXferAvailable = 0;
 
-    const uint32_t maxSpins = 30;
+    constexpr uint32_t kFastSpinBatch = 32;
+    // Stay in userspace spin across consecutive intra-frame command batches
+    // (avoiding CONTEXT_PING ioctls + eventfd wakeups on every 4 KiB flush),
+    // then immediately sleep on eventfd once a frame goes idle.
+    constexpr auto kUserspaceSpinBudget = std::chrono::microseconds(200);
     uint32_t spins = 0;
+    bool spinTimerStarted = false;
+    std::chrono::steady_clock::time_point spinStart;
 
     if (isExiting()) {
         __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
@@ -374,6 +381,7 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
         if (ringAvailable) {
             mUnavailableReadCount = 0;
             spins = 0;
+            spinTimerStarted = false;
             uint32_t transferMode =
                 __atomic_load_n(&mContext.ring_config->transfer_mode, __ATOMIC_ACQUIRE);
             switch (transferMode) {
@@ -397,19 +405,15 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
                    __atomic_load_n(&mContext.ring_config->transfer_size, __ATOMIC_ACQUIRE) > 0) {
             mUnavailableReadCount = 0;
             spins = 0;
+            spinTimerStarted = false;
             type3Read(ringLargeXferAvailable,
                       &count, &current, ptrEnd);
         } else {
-            if (++spins < maxSpins) {
-                if (spins <= 8) {
-                    CpuRelax();
-                } else {
-                    ring_buffer_yield();
-                }
+            if (++spins < kFastSpinBatch) {
+                CpuRelax();
                 continue;
-            } else {
-                spins = 0;
             }
+            spins = 0;
 
             if (isExiting()) {
                 __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
@@ -422,76 +426,86 @@ const unsigned char* RingStream::readRaw(void* buf, size_t* inout_len) {
                 return nullptr;
             }
 
-            ++mUnavailableReadCount;
-            if (mUnavailableReadCount >= kMaxUnavailableReads) {
-                // Dekker SEQ_CST handshake: publish NEED_NOTIFY before rechecking
-                // both rings so a concurrent guest write cannot miss waking us.
-                __atomic_store_n(mContext.host_state, ASG_HOST_STATE_NEED_NOTIFY,
-                                 __ATOMIC_SEQ_CST);
+            const auto now = std::chrono::steady_clock::now();
+            if (!spinTimerStarted) {
+                spinStart = now;
+                spinTimerStarted = true;
+                CpuRelax();
+                continue;
+            }
+            if ((now - spinStart) < kUserspaceSpinBudget) {
+                CpuRelax();
+                continue;
+            }
+            spinTimerStarted = false;
 
-                if (isExiting()) {
-                    __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
-                    mAbortedReadForSnapshot.store(false, std::memory_order_release);
-                    return nullptr;
-                }
+            // Dekker SEQ_CST handshake: publish NEED_NOTIFY before rechecking
+            // both rings so a concurrent guest write cannot miss waking us.
+            __atomic_store_n(mContext.host_state, ASG_HOST_STATE_NEED_NOTIFY,
+                             __ATOMIC_SEQ_CST);
 
-                if (shouldAbortForSnapshot()) {
-                    mAbortedReadForSnapshot.store(true, std::memory_order_release);
-                    return nullptr;
-                }
+            if (isExiting()) {
+                __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT, __ATOMIC_RELEASE);
+                mAbortedReadForSnapshot.store(false, std::memory_order_release);
+                return nullptr;
+            }
 
-                const uint32_t recheckAvail =
-                    ring_buffer_available_read(mContext.to_host, 0);
-                const uint32_t recheckLargeAvail =
-                    ring_buffer_available_read(
-                        mContext.to_host_large_xfer.ring,
-                        &mContext.to_host_large_xfer.view);
-                if (recheckAvail ||
-                    (recheckLargeAvail &&
-                     __atomic_load_n(&mContext.ring_config->transfer_size, __ATOMIC_ACQUIRE) > 0)) {
-                    __atomic_store_n(mContext.host_state, ASG_HOST_STATE_CAN_CONSUME,
-                                     __ATOMIC_RELEASE);
-                    mUnavailableReadCount = 0;
-                    continue;
-                }
+            if (shouldAbortForSnapshot()) {
+                mAbortedReadForSnapshot.store(true, std::memory_order_release);
+                return nullptr;
+            }
 
-                bool sleeping = false;
-                do {
-                    sleeping = false;
-                    const AsgOnUnavailableReadStatus status = mCallbacks.onUnavailableRead();
-                    switch (status) {
-                        case AsgOnUnavailableReadStatus::kContinue: {
-                            __atomic_store_n(mContext.host_state, ASG_HOST_STATE_CAN_CONSUME,
-                                             __ATOMIC_RELEASE);
-                            mUnavailableReadCount = 0;
-                            break;
-                        }
-                        case AsgOnUnavailableReadStatus::kExit: {
-                            __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT,
-                                             __ATOMIC_RELEASE);
-                            mShouldExit.store(true, std::memory_order_release);
-                            mAbortedReadForSnapshot.store(false, std::memory_order_release);
+            const uint32_t recheckAvail =
+                ring_buffer_available_read(mContext.to_host, 0);
+            const uint32_t recheckLargeAvail =
+                ring_buffer_available_read(
+                    mContext.to_host_large_xfer.ring,
+                    &mContext.to_host_large_xfer.view);
+            if (recheckAvail ||
+                (recheckLargeAvail &&
+                 __atomic_load_n(&mContext.ring_config->transfer_size, __ATOMIC_ACQUIRE) > 0)) {
+                __atomic_store_n(mContext.host_state, ASG_HOST_STATE_CAN_CONSUME,
+                                 __ATOMIC_RELEASE);
+                mUnavailableReadCount = 0;
+                continue;
+            }
+
+            bool sleeping = false;
+            do {
+                sleeping = false;
+                const AsgOnUnavailableReadStatus status = mCallbacks.onUnavailableRead();
+                switch (status) {
+                    case AsgOnUnavailableReadStatus::kContinue: {
+                        __atomic_store_n(mContext.host_state, ASG_HOST_STATE_CAN_CONSUME,
+                                         __ATOMIC_RELEASE);
+                        mUnavailableReadCount = 0;
+                        break;
+                    }
+                    case AsgOnUnavailableReadStatus::kExit: {
+                        __atomic_store_n(mContext.host_state, ASG_HOST_STATE_EXIT,
+                                         __ATOMIC_RELEASE);
+                        mShouldExit.store(true, std::memory_order_release);
+                        mAbortedReadForSnapshot.store(false, std::memory_order_release);
+                        return nullptr;
+                    }
+                    case AsgOnUnavailableReadStatus::kSleep: {
+                        sleeping = true;
+                        break;
+                    }
+                    case AsgOnUnavailableReadStatus::kPauseForSnapshot: {
+                        onPauseForSnapshot();
+                        if (shouldAbortForSnapshot()) {
+                            mAbortedReadForSnapshot.store(true, std::memory_order_release);
                             return nullptr;
                         }
-                        case AsgOnUnavailableReadStatus::kSleep: {
-                            sleeping = true;
-                            break;
-                        }
-                        case AsgOnUnavailableReadStatus::kPauseForSnapshot: {
-                            onPauseForSnapshot();
-                            if (shouldAbortForSnapshot()) {
-                                mAbortedReadForSnapshot.store(true, std::memory_order_release);
-                                return nullptr;
-                            }
-                            break;
-                        }
-                        case AsgOnUnavailableReadStatus::kResumeAfterSnapshot: {
-                            onResumeAfterSnapshot();
-                            break;
-                        }
+                        break;
                     }
-                } while (sleeping);
-            }
+                    case AsgOnUnavailableReadStatus::kResumeAfterSnapshot: {
+                        onResumeAfterSnapshot();
+                        break;
+                    }
+                }
+            } while (sleeping);
             continue;
         }
     }
