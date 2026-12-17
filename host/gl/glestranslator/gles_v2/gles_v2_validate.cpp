@@ -288,6 +288,9 @@ bool GLESv2Validate::bufferParam(GLEScontext* ctx, GLenum pname) {
     case GL_BUFFER_MAP_LENGTH:
     case GL_BUFFER_MAP_OFFSET:
         return glesMajorVersion >= 3;
+    case GL_BUFFER_IMMUTABLE_STORAGE_EXT:
+    case GL_BUFFER_STORAGE_FLAGS_EXT:
+        return ctx->getCaps()->ext_GL_EXT_buffer_storage;
     default:
         return false;
     }

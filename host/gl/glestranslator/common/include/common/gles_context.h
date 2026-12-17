@@ -131,6 +131,7 @@ struct GLSupport {
     bool ext_GL_EXT_clip_control = false;
     bool ext_GL_EXT_blend_func_extended = false;
     bool ext_GL_EXT_disjoint_timer_query = false;
+    bool ext_GL_EXT_buffer_storage = false;
 
     bool ext_GL_EXT_memory_object = false;
     bool ext_GL_EXT_semaphore = false;
@@ -188,6 +189,7 @@ struct VAOState {
         element_array_buffer_binding(ibo),
         vertexAttribInfo(numVertexAttribBindings),
         bindingState(numVertexAttribBindings),
+        clientAttribMask(0),
         bufferBacked(false),
         everBound(false),
         legacy(arr != nullptr),
@@ -196,10 +198,38 @@ struct VAOState {
     GLuint element_array_buffer_binding;
     VertexAttribInfoVector vertexAttribInfo;
     VertexAttribBindingVector bindingState;
+    uint16_t clientAttribMask = 0;
     bool bufferBacked;
     bool everBound;
     bool legacy = false;
     std::unique_ptr<ArraysMap> arraysMap;
+    void updateClientAttribMaskBit(uint32_t i) {
+        if (i >= kMaxVertexAttributes || i >= vertexAttribInfo.size()) {
+            return;
+        }
+        const auto& pointerInfo = vertexAttribInfo[i];
+        bool isClient = false;
+        if (pointerInfo.isEnable()) {
+            const auto bindingIndex = pointerInfo.getBindingIndex();
+            if (bindingIndex >= bindingState.size() || !bindingState[bindingIndex].buffer) {
+                isClient = true;
+            }
+        }
+        const uint16_t bit = static_cast<uint16_t>(1u << i);
+        if (isClient) {
+            clientAttribMask |= bit;
+        } else {
+            clientAttribMask &= static_cast<uint16_t>(~bit);
+        }
+    }
+    void recomputeClientAttribMask() {
+        clientAttribMask = 0;
+        const uint32_t limit =
+            static_cast<uint32_t>(std::min<size_t>(kMaxVertexAttributes, vertexAttribInfo.size()));
+        for (uint32_t i = 0; i < limit; ++i) {
+            updateClientAttribMaskBit(i);
+        }
+    }
     void onSave(gfxstream::Stream* stream) const;
 };
 
@@ -208,6 +238,8 @@ typedef std::unordered_map<GLuint, VAOState> VAOStateMap;
 struct VAOStateRef {
     VAOStateRef() { }
     VAOStateRef(VAOStateMap::iterator iter) : it(iter) { }
+    VAOState& vaoState() { return it->second; }
+    const VAOState& vaoState_const() const { return it->second; }
     GLuint vaoId() const { return it->first; }
     GLuint& iboId() { return it->second.element_array_buffer_binding; }
 
@@ -317,12 +349,17 @@ public:
     bool isBuffer(GLuint buffer);
     bool isBindedBuffer(GLenum target);
     GLvoid* getBindedBuffer(GLenum target);
+    GLESbuffer* getBoundBufferObject(GLenum target);
     GLuint getBuffer(GLenum target);
     virtual GLuint getIndexedBuffer(GLenum target, GLuint index);
     void getBufferSize(GLenum target,GLint* param);
     void getBufferSizeById(GLuint buffer,GLint* param);
     void getBufferUsage(GLenum target,GLint* param);
+    void getBufferImmutableStorage(GLenum target, GLint* param);
+    void getBufferStorageFlags(GLenum target, GLint* param);
     bool setBufferData(GLenum target,GLsizeiptr size,const GLvoid* data,GLenum usage);
+    bool setBufferStorage(GLenum target, GLsizeiptr size, const GLvoid* data, GLbitfield flags);
+    bool setExternalBufferStorage(GLenum target, GLsizeiptr size, GLbitfield flags, void* ahb, uint64_t ahbBytes);
     bool setBufferSubData(GLenum target,GLintptr offset,GLsizeiptr size,const GLvoid* data);
     const char * getExtensionString(bool isGles1);
     const char * getVendorString(bool isGles1) const;
@@ -515,6 +552,8 @@ public:
     virtual void restore();
 
     bool isCoreProfile() const { return m_coreProfile; }
+    void setNoError(bool noError) { m_noError = noError; }
+    bool isNoError() const { return m_noError; }
     void setCoreProfile(bool core) { m_coreProfile = core; }
 
     // Utility functions for emulation
@@ -737,6 +776,8 @@ private:
     NameSpace* m_vaoNameSpace = nullptr;
 
     bool m_coreProfile = false;
+    bool m_noError = false;
+    std::string m_noErrorExtensionString;
 
     std::unordered_map<GLenum, GLenum> m_hints;
 

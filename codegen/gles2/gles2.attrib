@@ -2067,3 +2067,20 @@ glGetQueryObjecti64vEXT
 glGetQueryObjectui64vEXT
     dir params out
     len params (glUtilsParamSize(pname) * sizeof(GLuint64))
+
+glBufferStorageEXT
+    len data (size > 0 ? size : 0)
+    var_flag data nullAllowed isLarge
+    decoder_check var_size > 0 && (size_data == 0 || static_cast<uint64_t>(var_size) <= size_data)
+
+glBufferStorageExternalBlobAEMU
+    dir outBlobId out
+    len outBlobId (sizeof(GLuint64))
+    dir outAlignedSize out
+    len outAlignedSize (sizeof(GLuint64))
+    flag not_api
+    decoder_check var_size > 0 && size_outBlobId >= sizeof(GLuint64) && size_outAlignedSize >= sizeof(GLuint64)
+    decoder_check_retval GL_INVALID_VALUE
+
+glReleaseExternalBlobAEMU
+    flag not_api

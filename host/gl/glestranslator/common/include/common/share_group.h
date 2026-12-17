@@ -111,6 +111,12 @@ public:
     //
     ObjectData* getObjectData(NamedObjectType p_type, ObjectLocalName p_localName);
     ObjectDataPtr getObjectDataPtr(NamedObjectType p_type, ObjectLocalName p_localName);
+    unsigned int getGlobalNameAndObjectData(NamedObjectType p_type,
+                                            ObjectLocalName p_localName,
+                                            ObjectData** outData);
+    unsigned int getGlobalNameAndObjectDataPtr(NamedObjectType p_type,
+                                               ObjectLocalName p_localName,
+                                               ObjectDataPtr* outData);
     uint64_t getId() const {return m_sharedGroupID;}
     void preSave(GlobalNameSpace *globalNameSpace);
     void onSave(gfxstream::Stream* stream);

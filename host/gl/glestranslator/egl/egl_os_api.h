@@ -187,10 +187,21 @@ public:
 
     virtual bool supportsIsolatedShareGroups() { return false; }
 
+    virtual bool supportsCreateContextNoError() { return false; }
+
     virtual std::shared_ptr<Context> createContext(
             EGLint profileMask,
             const PixelFormat* pixelFormat,
             Context* sharedContext) = 0;
+
+    virtual std::shared_ptr<Context> createContext(
+            EGLint profileMask,
+            const PixelFormat* pixelFormat,
+            Context* sharedContext,
+            bool noError) {
+        (void)noError;
+        return createContext(profileMask, pixelFormat, sharedContext);
+    }
 
     virtual Surface* createPbufferSurface(
             const PixelFormat* pixelFormat, const PbufferInfo* info) = 0;

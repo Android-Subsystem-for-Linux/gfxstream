@@ -21,6 +21,9 @@
 
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#ifndef EGL_CONTEXT_OPENGL_NO_ERROR_KHR
+#define EGL_CONTEXT_OPENGL_NO_ERROR_KHR 0x31B3
+#endif
 #include <common/gles_macros.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -433,8 +436,15 @@ EGLAPI const char * EGLAPIENTRY eglQueryString(EGLDisplay display, EGLint name) 
         return dpy->getVendorString();
     case EGL_VERSION:
         return version;
-    case EGL_EXTENSIONS:
-        return extensions;
+    case EGL_EXTENSIONS: {
+        static const char* extensionsWithNoError =
+            "EGL_KHR_image EGL_KHR_image_base "
+            "EGL_KHR_gl_texture_2D_image "
+            "EGL_KHR_no_config_context "
+            "EGL_ANDROID_recordable "
+            "EGL_KHR_create_context_no_error ";
+        return dpy->supportsCreateContextNoError() ? extensionsWithNoError : extensions;
+    }
     }
     return NULL;
 }
@@ -941,6 +951,7 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
     EGLint context_flags = 0;
     EGLint profile_mask = 0;
     EGLint reset_notification_strategy = 0;
+    bool no_error = false;
     if(!EglValidate::noAttribs(attrib_list)) {
         int i = 0;
         while(attrib_list[i] != EGL_NONE) {
@@ -984,6 +995,13 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
                 }
                 reset_notification_strategy = attrib_val;
                 break;
+            case EGL_CONTEXT_OPENGL_NO_ERROR_KHR:
+                if (!dpy->supportsCreateContextNoError() ||
+                    (attrib_val != EGL_TRUE && attrib_val != EGL_FALSE)) {
+                    RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_ATTRIBUTE);
+                }
+                no_error = (attrib_val == EGL_TRUE);
+                break;
             default:
                 fprintf(stderr, "%s: unknown attrib 0x%x\n", __func__, attrib_list[i]);
                 RETURN_ERROR(EGL_NO_CONTEXT,EGL_BAD_ATTRIBUTE);
@@ -992,8 +1010,6 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
         }
     }
 
-    // TODO: Investigate these ignored flags and see which are needed
-    (void)context_flags;
     (void)reset_notification_strategy;
 
     GLESVersion glesVersion;
@@ -1025,6 +1041,14 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
          break;
     }
 
+    if (no_error) {
+        if (glesVersion == GLES_1_1 ||
+            (context_flags & (EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR |
+                              EGL_CONTEXT_OPENGL_ROBUST_ACCESS_BIT_KHR)) != 0) {
+            RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_MATCH);
+        }
+    }
+
     const GLESiface* iface = g_eglInfo->getIface(glesVersion);
     GLEScontext* glesCtx = NULL;
     if(iface) {
@@ -1044,7 +1068,8 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
             iface->deleteGLESContext(glesCtx);
             RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_CONTEXT);
         }
-        if (dpy->getManager(glesVersion) != dpy->getManager(sharedCtxPtr->version())) {
+        if (dpy->getManager(glesVersion) != dpy->getManager(sharedCtxPtr->version()) ||
+            sharedCtxPtr->isNoError() != no_error) {
             iface->deleteGLESContext(glesCtx);
             RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_MATCH);
         }
@@ -1058,7 +1083,8 @@ static EGLContext eglCreateOrLoadContext(EGLDisplay display, EGLConfig config,
                                   profile_mask,
                                   dpy->getManager(glesVersion),
                                   stream,
-                                  shareNativeCtx));
+                                  shareNativeCtx,
+                                  no_error));
     if(ctx->nativeType()) {
         return dpy->addContext(ctx);
     }

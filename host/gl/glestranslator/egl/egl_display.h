@@ -85,6 +85,11 @@ public:
 
     bool supportsIsolatedShareGroups() const;
 
+    bool supportsCreateContextNoError() const {
+        return supportsIsolatedShareGroups() &&
+               nativeType()->supportsCreateContextNoError();
+    }
+
     EGLSyncKHR createNativeSyncKHR(
             EGLDisplay dpy,
             EGLenum type,

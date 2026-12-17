@@ -698,7 +698,8 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
     // |version| specifies the GLES version as a GLESApi enum.
     // Return a new handle value, which will be 0 in case of error.
     HandleType createEmulatedEglContext(int p_config, HandleType p_share,
-                                        GLESApi version = GLESApi_CM);
+                                        GLESApi version = GLESApi_CM,
+                                        bool noError = false);
 
     // Destroy a given EmulatedEglContext instance. |p_context| is its handle
     // value as returned by createEmulatedEglContext().
@@ -4868,12 +4869,12 @@ EGLint FrameBuffer::Impl::chooseConfig(EGLint* attribs, EGLint* configs, EGLint 
 }
 
 HandleType FrameBuffer::Impl::createEmulatedEglContext(int config, HandleType shareContextHandle,
-                                                       GLESApi version) NO_THREAD_SAFETY_ANALYSIS {
+                                                       GLESApi version, bool noError) NO_THREAD_SAFETY_ANALYSIS {
     ENSURE_GL_EMULATION_VALUE(0);
     AutoLock mutex(m_lock);
     AutoLock colorBufferMapLock(m_colorBufferMapLock);
 
-    return m_emulationGl->createEmulatedEglContext(config, shareContextHandle, version);
+    return m_emulationGl->createEmulatedEglContext(config, shareContextHandle, version, noError);
 }
 
 void FrameBuffer::Impl::destroyEmulatedEglContext(HandleType contextHandle)
@@ -5782,8 +5783,8 @@ void FrameBuffer::getDeviceInfo(const char** vendor, const char** renderer,
 }
 
 HandleType FrameBuffer::createEmulatedEglContext(int p_config, HandleType p_share,
-                                                 GLESApi version) {
-    return mImpl->createEmulatedEglContext(p_config, p_share, version);
+                                                 GLESApi version, bool noError) {
+    return mImpl->createEmulatedEglContext(p_config, p_share, version, noError);
 }
 
 void FrameBuffer::destroyEmulatedEglContext(HandleType p_context) {

@@ -182,10 +182,31 @@ const char *  eglStrError(EGLint err)
             setErrorReturn(EGL_BAD_DISPLAY, EGL_FALSE);    \
     }
 
+#ifndef EGL_CONTEXT_OPENGL_NO_ERROR_KHR
+#define EGL_CONTEXT_OPENGL_NO_ERROR_KHR 0x31B3
+#endif
+
+static bool hasExtensionToken(const char* exts, const char* target) {
+    if (!exts || !target) return false;
+    const size_t targetLen = strlen(target);
+    const char* p = exts;
+    while (*p != '\0') {
+        while (*p == ' ') ++p;
+        const char* start = p;
+        while (*p != '\0' && *p != ' ') ++p;
+        if (static_cast<size_t>(p - start) == targetLen &&
+            memcmp(start, target, targetLen) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // The one and only supported display object.
 static eglDisplay s_display;
 
-EGLContext_t::EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* shareCtx, int maj, int min) :
+EGLContext_t::EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* shareCtx, int maj, int min,
+                           bool noError) :
     dpy(dpy),
     config(config),
     read(EGL_NO_SURFACE),
@@ -201,6 +222,7 @@ EGLContext_t::EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* share
     shaderVersionString(NULL),
     extensionString(NULL),
     deletePending(0),
+    noError(noError),
     goldfishSyncFd(-1)
 {
 
@@ -226,6 +248,7 @@ EGLContext_t::EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* share
 
     flags = 0;
     clientState = new GLClientState(majorVersion, minorVersion);
+    clientState->setNoError(noError);
     if (shareCtx)
         sharedGroup = shareCtx->getSharedGroup();
     else
@@ -1738,6 +1761,10 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
 
     EGLint majorVersion = 1; //default
     EGLint minorVersion = 0;
+    EGLint contextFlags = 0;
+    bool noError = false;
+    const bool supportsNoError =
+        hasExtensionToken(s_display.queryString(EGL_EXTENSIONS), "EGL_KHR_create_context_no_error");
 
     bool wantedMajorVersion = false;
     bool wantedMinorVersion = false;
@@ -1760,6 +1787,7 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
                                EGL_CONTEXT_OPENGL_ROBUST_ACCESS_BIT_KHR)) {
                 RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_ATTRIBUTE);
             }
+            contextFlags = attrib_val;
             break;
         case EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR:
             // Zero is accepted; only bits this implementation does not know are invalid.
@@ -1767,6 +1795,12 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
                                EGL_CONTEXT_OPENGL_COMPATIBILITY_PROFILE_BIT_KHR)) {
                 RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_ATTRIBUTE);
             }
+            break;
+        case EGL_CONTEXT_OPENGL_NO_ERROR_KHR:
+            if (!supportsNoError || (attrib_val != EGL_TRUE && attrib_val != EGL_FALSE)) {
+                RETURN_ERROR(EGL_NO_CONTEXT, EGL_BAD_ATTRIBUTE);
+            }
+            noError = (attrib_val == EGL_TRUE);
             break;
         case EGL_CONTEXT_PRIORITY_LEVEL_IMG:
             // According to the spec, we are allowed not to honor this hint.
@@ -1850,12 +1884,20 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
         setErrorReturn(EGL_BAD_CONFIG, EGL_NO_CONTEXT);
     }
 
+    if (noError) {
+        if (majorVersion < 2 ||
+            (contextFlags & (EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR |
+                             EGL_CONTEXT_OPENGL_ROBUST_ACCESS_BIT_KHR)) != 0) {
+            setErrorReturn(EGL_BAD_MATCH, EGL_NO_CONTEXT);
+        }
+    }
+
     uint32_t rcShareCtx = 0;
     EGLContext_t * shareCtx = NULL;
     if (share_context) {
         shareCtx = static_cast<EGLContext_t*>(share_context);
         rcShareCtx = shareCtx->rcContext;
-        if (shareCtx->dpy != dpy)
+        if (shareCtx->dpy != dpy || shareCtx->noError != noError)
             setErrorReturn(EGL_BAD_MATCH, EGL_NO_CONTEXT);
     }
 
@@ -1866,16 +1908,20 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
     if (majorVersion == 3 && minorVersion == 2) {
         rcMajorVersion = 5;
     }
+    constexpr uint32_t kRcCreateContextNoErrorBit = 1u << 30;
+    const uint32_t rcVersionArg =
+        static_cast<uint32_t>(rcMajorVersion) | (noError ? kRcCreateContextNoErrorBit : 0u);
     const uint32_t configIndex = noConfig
             ? kNoConfigContextIndex
             : s_display.getIndexOfConfig(config);
-    uint32_t rcContext = rcEnc->rcCreateContext(rcEnc, configIndex, rcShareCtx, rcMajorVersion);
+    uint32_t rcContext = rcEnc->rcCreateContext(rcEnc, configIndex, rcShareCtx, rcVersionArg);
     if (!rcContext) {
         GFXSTREAM_ERROR("rcCreateContext returned 0");
         setErrorReturn(EGL_BAD_ALLOC, EGL_NO_CONTEXT);
     }
 
-    EGLContext_t * context = new EGLContext_t(dpy, config, shareCtx, majorVersion, minorVersion);
+    EGLContext_t * context =
+        new EGLContext_t(dpy, config, shareCtx, majorVersion, minorVersion, noError);
     DPRINT("%s: %p: maj %d min %d rcv %d", __FUNCTION__, context, majorVersion, minorVersion, rcMajorVersion);
     if (!context) {
         GFXSTREAM_ERROR("could not alloc egl context!");
@@ -2025,6 +2071,7 @@ EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLC
             hostCon->gl2Encoder()->setInitialized();
             ClientAPIExts::initClientFuncs(s_display.gles2_iface(), 1);
         }
+        hostCon->gl2Encoder()->setNoError(context->majorVersion > 1 ? context->noError : false);
         if (contextState->needsInitFromCaps()) {
             // Need to set the version first if
             // querying caps, or validation will trip incorrectly.
@@ -2072,6 +2119,7 @@ EGLBoolean eglMakeCurrent(EGLDisplay dpy, EGLSurface draw, EGLSurface read, EGLC
     } else if (tInfo->currentContext) {
         //release ClientState & SharedGroup
         if (tInfo->currentContext->majorVersion > 1) {
+            hostCon->gl2Encoder()->setNoError(false);
             hostCon->gl2Encoder()->setClientState(NULL);
             hostCon->gl2Encoder()->setSharedGroup(GLSharedGroupPtr(NULL));
         }
