@@ -85,3 +85,118 @@ GLboolean glIsEnablediEXT_dispatchLoggingWrapper(GLenum cap, GLuint index) {
 	return GLDispatch::glIsEnablediEXT_underlying(cap, index);
 }
 
+void glDrawElementsBaseVertexOES_dispatchLoggingWrapper(GLenum mode, GLsizei count, GLenum type, const void * indices, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawElementsBaseVertexOES(mode:0x%X, count:%d, type:0x%X, indices:%p, basevertex:%d)", mode, count, type, indices, basevertex);
+	GLDispatch::glDrawElementsBaseVertexOES_underlying(mode, count, type, indices, basevertex);
+}
+
+void glDrawRangeElementsBaseVertexOES_dispatchLoggingWrapper(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void * indices, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawRangeElementsBaseVertexOES(mode:0x%X, start:%d, end:%d, count:%d, type:0x%X, indices:%p, basevertex:%d)", mode, start, end, count, type, indices, basevertex);
+	GLDispatch::glDrawRangeElementsBaseVertexOES_underlying(mode, start, end, count, type, indices, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertexOES_dispatchLoggingWrapper(GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawElementsInstancedBaseVertexOES(mode:0x%X, count:%d, type:0x%X, indices:%p, instancecount:%d, basevertex:%d)", mode, count, type, indices, instancecount, basevertex);
+	GLDispatch::glDrawElementsInstancedBaseVertexOES_underlying(mode, count, type, indices, instancecount, basevertex);
+}
+
+void glDrawElementsBaseVertexEXT_dispatchLoggingWrapper(GLenum mode, GLsizei count, GLenum type, const void * indices, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawElementsBaseVertexEXT(mode:0x%X, count:%d, type:0x%X, indices:%p, basevertex:%d)", mode, count, type, indices, basevertex);
+	GLDispatch::glDrawElementsBaseVertexEXT_underlying(mode, count, type, indices, basevertex);
+}
+
+void glDrawRangeElementsBaseVertexEXT_dispatchLoggingWrapper(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void * indices, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawRangeElementsBaseVertexEXT(mode:0x%X, start:%d, end:%d, count:%d, type:0x%X, indices:%p, basevertex:%d)", mode, start, end, count, type, indices, basevertex);
+	GLDispatch::glDrawRangeElementsBaseVertexEXT_underlying(mode, start, end, count, type, indices, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertexEXT_dispatchLoggingWrapper(GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawElementsInstancedBaseVertexEXT(mode:0x%X, count:%d, type:0x%X, indices:%p, instancecount:%d, basevertex:%d)", mode, count, type, indices, instancecount, basevertex);
+	GLDispatch::glDrawElementsInstancedBaseVertexEXT_underlying(mode, count, type, indices, instancecount, basevertex);
+}
+
+void glMultiDrawArraysEXT_dispatchLoggingWrapper(GLenum mode, const GLint * first, const GLsizei * count, GLsizei primcount) {
+	DISPATCH_DEBUG_LOG("glMultiDrawArraysEXT(mode:0x%X, first:%p, count:%p, primcount:%d)", mode, first, count, primcount);
+	GLDispatch::glMultiDrawArraysEXT_underlying(mode, first, count, primcount);
+}
+
+void glMultiDrawElementsEXT_dispatchLoggingWrapper(GLenum mode, const GLsizei * count, GLenum type, const void *const* indices, GLsizei primcount) {
+	DISPATCH_DEBUG_LOG("glMultiDrawElementsEXT(mode:0x%X, count:%p, type:0x%X, indices:%p, primcount:%d)", mode, count, type, indices, primcount);
+	GLDispatch::glMultiDrawElementsEXT_underlying(mode, count, type, indices, primcount);
+}
+
+void glMultiDrawElementsBaseVertexEXT_dispatchLoggingWrapper(GLenum mode, const GLsizei * count, GLenum type, const void *const* indices, GLsizei drawcount, const GLint * basevertex) {
+	DISPATCH_DEBUG_LOG("glMultiDrawElementsBaseVertexEXT(mode:0x%X, count:%p, type:0x%X, indices:%p, drawcount:%d, basevertex:%p)", mode, count, type, indices, drawcount, basevertex);
+	GLDispatch::glMultiDrawElementsBaseVertexEXT_underlying(mode, count, type, indices, drawcount, basevertex);
+}
+
+void glMultiDrawArraysIndirectEXT_dispatchLoggingWrapper(GLenum mode, const void * indirect, GLsizei drawcount, GLsizei stride) {
+	DISPATCH_DEBUG_LOG("glMultiDrawArraysIndirectEXT(mode:0x%X, indirect:%p, drawcount:%d, stride:%d)", mode, indirect, drawcount, stride);
+	GLDispatch::glMultiDrawArraysIndirectEXT_underlying(mode, indirect, drawcount, stride);
+}
+
+void glMultiDrawElementsIndirectEXT_dispatchLoggingWrapper(GLenum mode, GLenum type, const void * indirect, GLsizei drawcount, GLsizei stride) {
+	DISPATCH_DEBUG_LOG("glMultiDrawElementsIndirectEXT(mode:0x%X, type:0x%X, indirect:%p, drawcount:%d, stride:%d)", mode, type, indirect, drawcount, stride);
+	GLDispatch::glMultiDrawElementsIndirectEXT_underlying(mode, type, indirect, drawcount, stride);
+}
+
+void glCopyImageSubDataEXT_dispatchLoggingWrapper(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth) {
+	DISPATCH_DEBUG_LOG("glCopyImageSubDataEXT(srcName:%d, srcTarget:0x%X, srcLevel:%d, srcX:%d, srcY:%d, srcZ:%d, dstName:%d, dstTarget:0x%X, dstLevel:%d, dstX:%d, dstY:%d, dstZ:%d, srcWidth:%d, srcHeight:%d, srcDepth:%d)", srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight, srcDepth);
+	GLDispatch::glCopyImageSubDataEXT_underlying(srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight, srcDepth);
+}
+
+void glMinSampleShadingOES_dispatchLoggingWrapper(GLfloat value) {
+	DISPATCH_DEBUG_LOG("glMinSampleShadingOES(value:%f)", value);
+	GLDispatch::glMinSampleShadingOES_underlying(value);
+}
+
+void glClipControlEXT_dispatchLoggingWrapper(GLenum origin, GLenum depth) {
+	DISPATCH_DEBUG_LOG("glClipControlEXT(origin:0x%X, depth:0x%X)", origin, depth);
+	GLDispatch::glClipControlEXT_underlying(origin, depth);
+}
+
+void glBindFragDataLocationEXT_dispatchLoggingWrapper(GLuint program, GLuint color, const GLchar * name) {
+	DISPATCH_DEBUG_LOG("glBindFragDataLocationEXT(program:%d, color:%d, name:%p)", program, color, name);
+	GLDispatch::glBindFragDataLocationEXT_underlying(program, color, name);
+}
+
+void glBindFragDataLocationIndexedEXT_dispatchLoggingWrapper(GLuint program, GLuint colorNumber, GLuint index, const GLchar * name) {
+	DISPATCH_DEBUG_LOG("glBindFragDataLocationIndexedEXT(program:%d, colorNumber:%d, index:%d, name:%p)", program, colorNumber, index, name);
+	GLDispatch::glBindFragDataLocationIndexedEXT_underlying(program, colorNumber, index, name);
+}
+
+GLint glGetFragDataIndexEXT_dispatchLoggingWrapper(GLuint program, const GLchar * name) {
+	DISPATCH_DEBUG_LOG("glGetFragDataIndexEXT(program:%d, name:%p)", program, name);
+	return GLDispatch::glGetFragDataIndexEXT_underlying(program, name);
+}
+
+void glQueryCounterEXT_dispatchLoggingWrapper(GLuint id, GLenum target) {
+	DISPATCH_DEBUG_LOG("glQueryCounterEXT(id:%d, target:0x%X)", id, target);
+	GLDispatch::glQueryCounterEXT_underlying(id, target);
+}
+
+void glGetQueryObjectivEXT_dispatchLoggingWrapper(GLuint id, GLenum pname, GLint * params) {
+	DISPATCH_DEBUG_LOG("glGetQueryObjectivEXT(id:%d, pname:0x%X, params:%p)", id, pname, params);
+	GLDispatch::glGetQueryObjectivEXT_underlying(id, pname, params);
+}
+
+void glGetQueryObjectuivEXT_dispatchLoggingWrapper(GLuint id, GLenum pname, GLuint * params) {
+	DISPATCH_DEBUG_LOG("glGetQueryObjectuivEXT(id:%d, pname:0x%X, params:%p)", id, pname, params);
+	GLDispatch::glGetQueryObjectuivEXT_underlying(id, pname, params);
+}
+
+void glGetQueryObjecti64vEXT_dispatchLoggingWrapper(GLuint id, GLenum pname, GLint64 * params) {
+	DISPATCH_DEBUG_LOG("glGetQueryObjecti64vEXT(id:%d, pname:0x%X, params:%p)", id, pname, params);
+	GLDispatch::glGetQueryObjecti64vEXT_underlying(id, pname, params);
+}
+
+void glGetQueryObjectui64vEXT_dispatchLoggingWrapper(GLuint id, GLenum pname, GLuint64 * params) {
+	DISPATCH_DEBUG_LOG("glGetQueryObjectui64vEXT(id:%d, pname:0x%X, params:%p)", id, pname, params);
+	GLDispatch::glGetQueryObjectui64vEXT_underlying(id, pname, params);
+}
+
+void glPolygonModeNV_dispatchLoggingWrapper(GLenum face, GLenum mode) {
+	DISPATCH_DEBUG_LOG("glPolygonModeNV(face:0x%X, mode:0x%X)", face, mode);
+	GLDispatch::glPolygonModeNV_underlying(face, mode);
+}
+

@@ -45,3 +45,168 @@ void glPopDebugGroup_dispatchLoggingWrapper() {
 	GLDispatch::glPopDebugGroup_underlying();
 }
 
+void glBlendBarrier_dispatchLoggingWrapper() {
+	DISPATCH_DEBUG_LOG("glBlendBarrier()");
+	GLDispatch::glBlendBarrier_underlying();
+}
+
+void glCopyImageSubData_dispatchLoggingWrapper(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth) {
+	DISPATCH_DEBUG_LOG("glCopyImageSubData(srcName:%d, srcTarget:0x%X, srcLevel:%d, srcX:%d, srcY:%d, srcZ:%d, dstName:%d, dstTarget:0x%X, dstLevel:%d, dstX:%d, dstY:%d, dstZ:%d, srcWidth:%d, srcHeight:%d, srcDepth:%d)", srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight, srcDepth);
+	GLDispatch::glCopyImageSubData_underlying(srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight, srcDepth);
+}
+
+void glEnablei_dispatchLoggingWrapper(GLenum target, GLuint index) {
+	DISPATCH_DEBUG_LOG("glEnablei(target:0x%X, index:%d)", target, index);
+	GLDispatch::glEnablei_underlying(target, index);
+}
+
+void glDisablei_dispatchLoggingWrapper(GLenum target, GLuint index) {
+	DISPATCH_DEBUG_LOG("glDisablei(target:0x%X, index:%d)", target, index);
+	GLDispatch::glDisablei_underlying(target, index);
+}
+
+void glBlendEquationi_dispatchLoggingWrapper(GLuint buf, GLenum mode) {
+	DISPATCH_DEBUG_LOG("glBlendEquationi(buf:%d, mode:0x%X)", buf, mode);
+	GLDispatch::glBlendEquationi_underlying(buf, mode);
+}
+
+void glBlendEquationSeparatei_dispatchLoggingWrapper(GLuint buf, GLenum modeRGB, GLenum modeAlpha) {
+	DISPATCH_DEBUG_LOG("glBlendEquationSeparatei(buf:%d, modeRGB:0x%X, modeAlpha:0x%X)", buf, modeRGB, modeAlpha);
+	GLDispatch::glBlendEquationSeparatei_underlying(buf, modeRGB, modeAlpha);
+}
+
+void glBlendFunci_dispatchLoggingWrapper(GLuint buf, GLenum src, GLenum dst) {
+	DISPATCH_DEBUG_LOG("glBlendFunci(buf:%d, src:0x%X, dst:0x%X)", buf, src, dst);
+	GLDispatch::glBlendFunci_underlying(buf, src, dst);
+}
+
+void glBlendFuncSeparatei_dispatchLoggingWrapper(GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha) {
+	DISPATCH_DEBUG_LOG("glBlendFuncSeparatei(buf:%d, srcRGB:0x%X, dstRGB:0x%X, srcAlpha:0x%X, dstAlpha:0x%X)", buf, srcRGB, dstRGB, srcAlpha, dstAlpha);
+	GLDispatch::glBlendFuncSeparatei_underlying(buf, srcRGB, dstRGB, srcAlpha, dstAlpha);
+}
+
+void glColorMaski_dispatchLoggingWrapper(GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a) {
+	DISPATCH_DEBUG_LOG("glColorMaski(index:%d, r:%d, g:%d, b:%d, a:%d)", index, r, g, b, a);
+	GLDispatch::glColorMaski_underlying(index, r, g, b, a);
+}
+
+GLboolean glIsEnabledi_dispatchLoggingWrapper(GLenum target, GLuint index) {
+	DISPATCH_DEBUG_LOG("glIsEnabledi(target:0x%X, index:%d)", target, index);
+	return GLDispatch::glIsEnabledi_underlying(target, index);
+}
+
+void glDrawElementsBaseVertex_dispatchLoggingWrapper(GLenum mode, GLsizei count, GLenum type, const void * indices, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawElementsBaseVertex(mode:0x%X, count:%d, type:0x%X, indices:%p, basevertex:%d)", mode, count, type, indices, basevertex);
+	GLDispatch::glDrawElementsBaseVertex_underlying(mode, count, type, indices, basevertex);
+}
+
+void glDrawRangeElementsBaseVertex_dispatchLoggingWrapper(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void * indices, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawRangeElementsBaseVertex(mode:0x%X, start:%d, end:%d, count:%d, type:0x%X, indices:%p, basevertex:%d)", mode, start, end, count, type, indices, basevertex);
+	GLDispatch::glDrawRangeElementsBaseVertex_underlying(mode, start, end, count, type, indices, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertex_dispatchLoggingWrapper(GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount, GLint basevertex) {
+	DISPATCH_DEBUG_LOG("glDrawElementsInstancedBaseVertex(mode:0x%X, count:%d, type:0x%X, indices:%p, instancecount:%d, basevertex:%d)", mode, count, type, indices, instancecount, basevertex);
+	GLDispatch::glDrawElementsInstancedBaseVertex_underlying(mode, count, type, indices, instancecount, basevertex);
+}
+
+void glFramebufferTexture_dispatchLoggingWrapper(GLenum target, GLenum attachment, GLuint texture, GLint level) {
+	DISPATCH_DEBUG_LOG("glFramebufferTexture(target:0x%X, attachment:0x%X, texture:%d, level:%d)", target, attachment, texture, level);
+	GLDispatch::glFramebufferTexture_underlying(target, attachment, texture, level);
+}
+
+void glPrimitiveBoundingBox_dispatchLoggingWrapper(GLfloat minX, GLfloat minY, GLfloat minZ, GLfloat minW, GLfloat maxX, GLfloat maxY, GLfloat maxZ, GLfloat maxW) {
+	DISPATCH_DEBUG_LOG("glPrimitiveBoundingBox(minX:%f, minY:%f, minZ:%f, minW:%f, maxX:%f, maxY:%f, maxZ:%f, maxW:%f)", minX, minY, minZ, minW, maxX, maxY, maxZ, maxW);
+	GLDispatch::glPrimitiveBoundingBox_underlying(minX, minY, minZ, minW, maxX, maxY, maxZ, maxW);
+}
+
+GLenum glGetGraphicsResetStatus_dispatchLoggingWrapper() {
+	DISPATCH_DEBUG_LOG("glGetGraphicsResetStatus()");
+	return GLDispatch::glGetGraphicsResetStatus_underlying();
+}
+
+void glReadnPixels_dispatchLoggingWrapper(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLsizei bufSize, void * data) {
+	DISPATCH_DEBUG_LOG("glReadnPixels(x:%d, y:%d, width:%d, height:%d, format:0x%X, type:0x%X, bufSize:%d, data:%p)", x, y, width, height, format, type, bufSize, data);
+	GLDispatch::glReadnPixels_underlying(x, y, width, height, format, type, bufSize, data);
+}
+
+void glGetnUniformfv_dispatchLoggingWrapper(GLuint program, GLint location, GLsizei bufSize, GLfloat * params) {
+	DISPATCH_DEBUG_LOG("glGetnUniformfv(program:%d, location:%d, bufSize:%d, params:%p)", program, location, bufSize, params);
+	GLDispatch::glGetnUniformfv_underlying(program, location, bufSize, params);
+}
+
+void glGetnUniformiv_dispatchLoggingWrapper(GLuint program, GLint location, GLsizei bufSize, GLint * params) {
+	DISPATCH_DEBUG_LOG("glGetnUniformiv(program:%d, location:%d, bufSize:%d, params:%p)", program, location, bufSize, params);
+	GLDispatch::glGetnUniformiv_underlying(program, location, bufSize, params);
+}
+
+void glGetnUniformuiv_dispatchLoggingWrapper(GLuint program, GLint location, GLsizei bufSize, GLuint * params) {
+	DISPATCH_DEBUG_LOG("glGetnUniformuiv(program:%d, location:%d, bufSize:%d, params:%p)", program, location, bufSize, params);
+	GLDispatch::glGetnUniformuiv_underlying(program, location, bufSize, params);
+}
+
+void glMinSampleShading_dispatchLoggingWrapper(GLfloat value) {
+	DISPATCH_DEBUG_LOG("glMinSampleShading(value:%f)", value);
+	GLDispatch::glMinSampleShading_underlying(value);
+}
+
+void glPatchParameteri_dispatchLoggingWrapper(GLenum pname, GLint value) {
+	DISPATCH_DEBUG_LOG("glPatchParameteri(pname:0x%X, value:%d)", pname, value);
+	GLDispatch::glPatchParameteri_underlying(pname, value);
+}
+
+void glTexParameterIiv_dispatchLoggingWrapper(GLenum target, GLenum pname, const GLint * params) {
+	DISPATCH_DEBUG_LOG("glTexParameterIiv(target:0x%X, pname:0x%X, params:%p)", target, pname, params);
+	GLDispatch::glTexParameterIiv_underlying(target, pname, params);
+}
+
+void glTexParameterIuiv_dispatchLoggingWrapper(GLenum target, GLenum pname, const GLuint * params) {
+	DISPATCH_DEBUG_LOG("glTexParameterIuiv(target:0x%X, pname:0x%X, params:%p)", target, pname, params);
+	GLDispatch::glTexParameterIuiv_underlying(target, pname, params);
+}
+
+void glGetTexParameterIiv_dispatchLoggingWrapper(GLenum target, GLenum pname, GLint * params) {
+	DISPATCH_DEBUG_LOG("glGetTexParameterIiv(target:0x%X, pname:0x%X, params:%p)", target, pname, params);
+	GLDispatch::glGetTexParameterIiv_underlying(target, pname, params);
+}
+
+void glGetTexParameterIuiv_dispatchLoggingWrapper(GLenum target, GLenum pname, GLuint * params) {
+	DISPATCH_DEBUG_LOG("glGetTexParameterIuiv(target:0x%X, pname:0x%X, params:%p)", target, pname, params);
+	GLDispatch::glGetTexParameterIuiv_underlying(target, pname, params);
+}
+
+void glSamplerParameterIiv_dispatchLoggingWrapper(GLuint sampler, GLenum pname, const GLint * param) {
+	DISPATCH_DEBUG_LOG("glSamplerParameterIiv(sampler:%d, pname:0x%X, param:%p)", sampler, pname, param);
+	GLDispatch::glSamplerParameterIiv_underlying(sampler, pname, param);
+}
+
+void glSamplerParameterIuiv_dispatchLoggingWrapper(GLuint sampler, GLenum pname, const GLuint * param) {
+	DISPATCH_DEBUG_LOG("glSamplerParameterIuiv(sampler:%d, pname:0x%X, param:%p)", sampler, pname, param);
+	GLDispatch::glSamplerParameterIuiv_underlying(sampler, pname, param);
+}
+
+void glGetSamplerParameterIiv_dispatchLoggingWrapper(GLuint sampler, GLenum pname, GLint * params) {
+	DISPATCH_DEBUG_LOG("glGetSamplerParameterIiv(sampler:%d, pname:0x%X, params:%p)", sampler, pname, params);
+	GLDispatch::glGetSamplerParameterIiv_underlying(sampler, pname, params);
+}
+
+void glGetSamplerParameterIuiv_dispatchLoggingWrapper(GLuint sampler, GLenum pname, GLuint * params) {
+	DISPATCH_DEBUG_LOG("glGetSamplerParameterIuiv(sampler:%d, pname:0x%X, params:%p)", sampler, pname, params);
+	GLDispatch::glGetSamplerParameterIuiv_underlying(sampler, pname, params);
+}
+
+void glTexBuffer_dispatchLoggingWrapper(GLenum target, GLenum internalformat, GLuint buffer) {
+	DISPATCH_DEBUG_LOG("glTexBuffer(target:0x%X, internalformat:0x%X, buffer:%d)", target, internalformat, buffer);
+	GLDispatch::glTexBuffer_underlying(target, internalformat, buffer);
+}
+
+void glTexBufferRange_dispatchLoggingWrapper(GLenum target, GLenum internalformat, GLuint buffer, GLintptr offset, GLsizeiptr size) {
+	DISPATCH_DEBUG_LOG("glTexBufferRange(target:0x%X, internalformat:0x%X, buffer:%d, offset:%ld, size:%ld)", target, internalformat, buffer, offset, size);
+	GLDispatch::glTexBufferRange_underlying(target, internalformat, buffer, offset, size);
+}
+
+void glTexStorage3DMultisample_dispatchLoggingWrapper(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixedsamplelocations) {
+	DISPATCH_DEBUG_LOG("glTexStorage3DMultisample(target:0x%X, samples:%d, internalformat:0x%X, width:%d, height:%d, depth:%d, fixedsamplelocations:%d)", target, samples, internalformat, width, height, depth, fixedsamplelocations);
+	GLDispatch::glTexStorage3DMultisample_underlying(target, samples, internalformat, width, height, depth, fixedsamplelocations);
+}
+

@@ -16,6 +16,7 @@
 #include "glUtils.h"
 
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 #include <string.h>
 
 #include "gfxstream/common/logging.h"
@@ -46,6 +47,13 @@ bool isSamplerType(GLenum type) {
         case GL_UNSIGNED_INT_SAMPLER_2D_ARRAY:
         case GL_UNSIGNED_INT_SAMPLER_2D_MULTISAMPLE:
         case GL_UNSIGNED_INT_SAMPLER_BUFFER_OES:
+        case GL_SAMPLER_CUBE_MAP_ARRAY:
+        case GL_SAMPLER_CUBE_MAP_ARRAY_SHADOW:
+        case GL_INT_SAMPLER_CUBE_MAP_ARRAY:
+        case GL_UNSIGNED_INT_SAMPLER_CUBE_MAP_ARRAY:
+        case GL_SAMPLER_2D_MULTISAMPLE_ARRAY:
+        case GL_INT_SAMPLER_2D_MULTISAMPLE_ARRAY:
+        case GL_UNSIGNED_INT_SAMPLER_2D_MULTISAMPLE_ARRAY:
             return true;
         default:
             return false;
@@ -66,11 +74,13 @@ bool isIntegerType(GLenum type) {
         case GL_INT_IMAGE_3D:
         case GL_INT_IMAGE_CUBE:
         case GL_INT_IMAGE_2D_ARRAY:
+        case GL_INT_IMAGE_CUBE_MAP_ARRAY:
         case GL_INT_IMAGE_BUFFER_OES:
         case GL_UNSIGNED_INT_IMAGE_2D:
         case GL_UNSIGNED_INT_IMAGE_3D:
         case GL_UNSIGNED_INT_IMAGE_CUBE:
         case GL_UNSIGNED_INT_IMAGE_2D_ARRAY:
+        case GL_UNSIGNED_INT_IMAGE_CUBE_MAP_ARRAY:
         case GL_UNSIGNED_INT_ATOMIC_COUNTER:
         case GL_UNSIGNED_INT_IMAGE_BUFFER_OES:
             return true;
@@ -89,6 +99,7 @@ bool isUnsignedIntType(GLenum type) {
         case GL_UNSIGNED_INT_IMAGE_3D:
         case GL_UNSIGNED_INT_IMAGE_CUBE:
         case GL_UNSIGNED_INT_IMAGE_2D_ARRAY:
+        case GL_UNSIGNED_INT_IMAGE_CUBE_MAP_ARRAY:
         case GL_UNSIGNED_INT_ATOMIC_COUNTER:
         case GL_UNSIGNED_INT_IMAGE_BUFFER_OES:
             return true;
@@ -538,6 +549,16 @@ size_t glSizeof(GLenum type)
     case GL_UNSIGNED_INT_IMAGE_2D_ARRAY:
     case GL_UNSIGNED_INT_ATOMIC_COUNTER:
     case GL_UNSIGNED_INT_IMAGE_BUFFER_OES:
+    case GL_SAMPLER_CUBE_MAP_ARRAY:
+    case GL_SAMPLER_CUBE_MAP_ARRAY_SHADOW:
+    case GL_INT_SAMPLER_CUBE_MAP_ARRAY:
+    case GL_UNSIGNED_INT_SAMPLER_CUBE_MAP_ARRAY:
+    case GL_SAMPLER_2D_MULTISAMPLE_ARRAY:
+    case GL_INT_SAMPLER_2D_MULTISAMPLE_ARRAY:
+    case GL_UNSIGNED_INT_SAMPLER_2D_MULTISAMPLE_ARRAY:
+    case GL_IMAGE_CUBE_MAP_ARRAY:
+    case GL_INT_IMAGE_CUBE_MAP_ARRAY:
+    case GL_UNSIGNED_INT_IMAGE_CUBE_MAP_ARRAY:
         retval = 4;
         break;
     case GL_UNSIGNED_SHORT_4_4_4_4:
@@ -824,6 +845,13 @@ size_t glUtilsParamSize(GLenum param)
     case GL_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS:
     case GL_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS:
     case GL_VALIDATE_STATUS:
+    case GL_GPU_DISJOINT_EXT:
+    case GL_CLIP_ORIGIN_EXT:
+    case GL_CLIP_DEPTH_MODE_EXT:
+    case GL_MAX_DUAL_SOURCE_DRAW_BUFFERS_EXT:
+    case GL_MAX_CULL_DISTANCES_EXT:
+    case GL_MAX_COMBINED_CLIP_AND_CULL_DISTANCES_EXT:
+    case GL_POLYGON_MODE_NV:
         s = 1;
         break;
     case GL_ALIASED_LINE_WIDTH_RANGE:
@@ -859,7 +887,11 @@ size_t glUtilsParamSize(GLenum param)
     case GL_COLOR_WRITEMASK:
     case GL_AMBIENT_AND_DIFFUSE:
     case GL_BLEND_COLOR:
+    case GL_TEXTURE_BORDER_COLOR:
         s =  4;
+        break;
+    case GL_PRIMITIVE_BOUNDING_BOX:
+        s = 8;
         break;
     case GL_MODELVIEW_MATRIX:
     case GL_PROJECTION_MATRIX:

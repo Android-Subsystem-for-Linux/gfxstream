@@ -113,6 +113,17 @@ private:
     static void gles2_APIENTRY s_glDrawElementsIndirectDataAEMU(void* self, GLenum mode, GLenum type, const void* indirect, GLuint datalen);
     static void gles2_APIENTRY s_glDrawElementsIndirectOffsetAEMU(void* self, GLenum mode, GLenum type, GLuint offset);
 
+    static void gles2_APIENTRY s_glDrawElementsBaseVertexOffsetAEMU(void* self, GLenum mode, GLsizei count, GLenum type, GLuint offset, GLint basevertex);
+    static void gles2_APIENTRY s_glDrawElementsBaseVertexDataAEMU(void* self, GLenum mode, GLsizei count, GLenum type, void* data, GLuint datalen, GLint basevertex);
+    static void gles2_APIENTRY s_glDrawRangeElementsBaseVertexOffsetAEMU(void* self, GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, GLuint offset, GLint basevertex);
+    static void gles2_APIENTRY s_glDrawRangeElementsBaseVertexDataAEMU(void* self, GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, void* data, GLuint datalen, GLint basevertex);
+    static void gles2_APIENTRY s_glDrawElementsInstancedBaseVertexOffsetAEMU(void* self, GLenum mode, GLsizei count, GLenum type, GLuint offset, GLsizei instancecount, GLint basevertex);
+    static void gles2_APIENTRY s_glDrawElementsInstancedBaseVertexDataAEMU(void* self, GLenum mode, GLsizei count, GLenum type, void* data, GLuint datalen, GLsizei instancecount, GLint basevertex);
+    static void gles2_APIENTRY s_glMultiDrawElementsOffsetEXTAEMU(void* self, GLenum mode, const GLsizei* count, GLenum type, const GLuint64* offsets, GLsizei primcount);
+    static void gles2_APIENTRY s_glMultiDrawElementsBaseVertexOffsetEXTAEMU(void* self, GLenum mode, const GLsizei* count, GLenum type, const GLuint64* offsets, GLsizei drawcount, const GLint* basevertex);
+    static void gles2_APIENTRY s_glMultiDrawArraysIndirectOffsetEXTAEMU(void* self, GLenum mode, GLuint offset, GLsizei drawcount, GLsizei stride);
+    static void gles2_APIENTRY s_glMultiDrawElementsIndirectOffsetEXTAEMU(void* self, GLenum mode, GLenum type, GLuint offset, GLsizei drawcount, GLsizei stride);
+
     static uint64_t gles2_APIENTRY s_glFenceSyncAEMU(void* self, GLenum condition, GLbitfield flags);
     static GLenum gles2_APIENTRY s_glClientWaitSyncAEMU(void* self, uint64_t wait_on, GLbitfield flags, GLuint64 timeout);
     static void gles2_APIENTRY s_glWaitSyncAEMU(void* self, uint64_t wait_on, GLbitfield flags, GLuint64 timeout);
