@@ -133,6 +133,12 @@ class EmulationGl {
                                                      GfxstreamFormat format,
                                                      HandleType handle);
 
+#ifdef __ANDROID__
+    std::unique_ptr<ColorBufferGl> importAndroidHardwareBufferColorBuffer(
+        uint32_t width, uint32_t height, GfxstreamFormat format, HandleType handle, void* ahb,
+        int ownedAcquireFenceFd, std::shared_ptr<PooledRgbaSlot> pooledVideoSlot);
+#endif
+
     std::unique_ptr<ColorBufferGl> loadColorBuffer(Stream* stream);
 
     HandleType createEmulatedEglContext(uint32_t emulatedConfigIndex, HandleType shareContextHandle,

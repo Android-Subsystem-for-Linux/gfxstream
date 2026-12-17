@@ -125,6 +125,7 @@ EGLAPI EGLint EGLAPIENTRY eglWaitSyncKHR(EGLDisplay display, EGLSyncKHR sync, EG
 EGLAPI void EGLAPIENTRY eglBlitFromCurrentReadBufferANDROID(EGLDisplay display, EGLImageKHR image);
 EGLAPI void* EGLAPIENTRY eglSetImageFenceANDROID(EGLDisplay display, EGLImageKHR image);
 EGLAPI void EGLAPIENTRY eglWaitImageFenceANDROID(EGLDisplay display, void* fence);
+EGLAPI EGLBoolean EGLAPIENTRY eglImportImageFenceFDANDROID(EGLDisplay display, EGLImageKHR image, EGLint fenceFd);
 EGLAPI EGLBoolean EGLAPIENTRY eglQueryVulkanInteropSupportANDROID(void);
 EGLAPI EGLBoolean EGLAPIENTRY eglGetSyncAttribKHR(EGLDisplay display, EGLSyncKHR sync, EGLint attribute, EGLint *value);
 EGLAPI EGLint EGLAPIENTRY eglDupNativeFenceFDANDROID(EGLDisplay display, EGLSyncKHR sync);
@@ -185,6 +186,8 @@ static const ExtensionDescriptor s_eglExtensions[] = {
                 (__eglMustCastToProperFunctionPointerType)eglSetImageFenceANDROID },
         {"eglWaitImageFenceANDROID",
                 (__eglMustCastToProperFunctionPointerType)eglWaitImageFenceANDROID },
+        {"eglImportImageFenceFDANDROID",
+                (__eglMustCastToProperFunctionPointerType)eglImportImageFenceFDANDROID },
         {"eglQueryVulkanInteropSupportANDROID",
                 (__eglMustCastToProperFunctionPointerType)eglQueryVulkanInteropSupportANDROID },
         {"eglGetSyncAttribKHR",
@@ -1886,6 +1889,33 @@ EGLAPI void EGLAPIENTRY eglWaitImageFenceANDROID(EGLDisplay display, void* fence
         return;
     }
     iface->waitSync((GLsync)fence, 0, -1);
+}
+
+// Imports an external native sync file descriptor as the write fence on |image|.
+// Ownership of |fenceFd| transfers to EGL only when returning EGL_TRUE; on
+// EGL_FALSE the caller remains responsible for waiting on and closing |fenceFd|.
+EGLAPI EGLBoolean EGLAPIENTRY eglImportImageFenceFDANDROID(EGLDisplay display, EGLImageKHR image,
+                                                           EGLint fenceFd) {
+    VALIDATE_DISPLAY_RETURN(display, EGL_FALSE);
+    if (fenceFd < 0 || !dpy->supportsIsolatedShareGroups()) {
+        return EGL_FALSE;
+    }
+    const GLESiface* iface = g_eglInfo->getIface(GLES_2_0);
+    ImagePtr img = dpy->getImage(image, iface ? iface->restoreTexture : nullptr);
+    if (!img) {
+        return EGL_FALSE;
+    }
+    EGLDisplay hostDpy = dpy->getHostDriverDisplay();
+    const EGLint attrs[] = {EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fenceFd, EGL_NONE};
+    EGLSyncKHR rawSync = dpy->createNativeSyncKHR(hostDpy, EGL_SYNC_NATIVE_FENCE_ANDROID, attrs);
+    if (rawSync == EGL_NO_SYNC_KHR) {
+        return EGL_FALSE;
+    }
+    auto nativeSync = std::make_shared<NativeEglSync>(
+        rawSync,
+        [dpy, hostDpy](EGLSyncKHR s) { dpy->destroyNativeSyncKHR(hostDpy, s); });
+    img->setNativeSync(std::move(nativeSync));
+    return EGL_TRUE;
 }
 
 EGLAPI EGLBoolean EGLAPIENTRY eglQueryVulkanInteropSupportANDROID(void) {

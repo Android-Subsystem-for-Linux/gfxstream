@@ -19,12 +19,16 @@
 #endif
 #include "frame_buffer.h"
 #include "gfxstream/common/logging.h"
+#include "gfxstream/host/external_object_manager.h"
 #include "gfxstream/host/gfxstream_format.h"
 #include "vulkan/color_buffer_vk.h"
 #include "vulkan/vk_common_operations.h"
 #include <cinttypes>
 #ifdef __ANDROID__
 #include <android/hardware_buffer.h>
+#include <errno.h>
+#include <poll.h>
+#include <unistd.h>
 #endif
 
 namespace gfxstream {
@@ -147,6 +151,9 @@ class ColorBuffer::Impl : public LazySnapshotObj<ColorBuffer::Impl> {
     ~Impl() {
 #if defined(__ANDROID__) && GFXSTREAM_ENABLE_HOST_GLES
         mColorBufferGl.reset();
+        if (mPooledSlot) {
+            gl::ColorBufferGl::returnPooledRgbaSlot(std::move(mPooledSlot));
+        }
         if (mOwnedAhb) {
             AHardwareBuffer_release(mOwnedAhb);
             mOwnedAhb = nullptr;
@@ -165,6 +172,7 @@ class ColorBuffer::Impl : public LazySnapshotObj<ColorBuffer::Impl> {
     std::unique_ptr<ColorBufferGl> mColorBufferGl;
 #ifdef __ANDROID__
     AHardwareBuffer* mOwnedAhb = nullptr;
+    std::shared_ptr<gl::PooledRgbaSlot> mPooledSlot;
 #endif
 #endif
 
@@ -354,43 +362,77 @@ std::unique_ptr<ColorBuffer::Impl> ColorBuffer::Impl::import(
             GFXSTREAM_ERROR("Failed to import AHB ColorBuffer:%u: null AHardwareBuffer.", handle);
             return nullptr;
         }
-        auto colorBufferGl = emulationGl->createColorBuffer(width, height, format, handle);
+        auto waitFenceCpu = [](int fd) {
+            if (fd < 0) {
+                return;
+            }
+            struct pollfd pfd = {fd, POLLIN, 0};
+            int ret = 0;
+            do {
+                ret = poll(&pfd, 1, 2000);
+            } while (ret < 0 && errno == EINTR);
+        };
+        if (gfxstream::host::IsYuvFormat(format)) {
+            std::shared_ptr<gl::PooledRgbaSlot> pooledSlot;
+            int blitDoneFd = -1;
+            if (!ColorBufferGl::acquireAndBlitExternalAhb(srcAhb, acquireFenceFd, width, height,
+                                                          &pooledSlot, &blitDoneFd) ||
+                !pooledSlot || !pooledSlot->ahb) {
+                if (blitDoneFd >= 0) {
+                    close(blitDoneFd);
+                }
+                if (pooledSlot) {
+                    ColorBufferGl::returnPooledRgbaSlot(std::move(pooledSlot));
+                }
+                GFXSTREAM_ERROR("Failed to blit YUV AHB ColorBuffer:%u.", handle);
+                return nullptr;
+            }
+            if (blitDoneFd >= 0) {
+                const int releaseFenceDup = dup(blitDoneFd);
+                if (releaseFenceDup >= 0) {
+                    ExternalObjectManager::get()->notifyExternalAhbReleaseFence(
+                        handle, releaseFenceDup);
+                } else {
+                    waitFenceCpu(blitDoneFd);
+                }
+            }
+            const int slotGuardFd = (blitDoneFd >= 0) ? dup(blitDoneFd) : -1;
+            auto colorBufferGl = emulationGl->importAndroidHardwareBufferColorBuffer(
+                width, height, format, handle, pooledSlot->ahb, blitDoneFd, pooledSlot);
+            if (!colorBufferGl) {
+                if (slotGuardFd >= 0) {
+                    pooledSlot->recordReadFence(slotGuardFd);
+                }
+                ColorBufferGl::returnPooledRgbaSlot(std::move(pooledSlot));
+                GFXSTREAM_ERROR("Failed to import pooled RGBA8 AHB ColorBuffer:%u.", handle);
+                return nullptr;
+            }
+            if (slotGuardFd >= 0) {
+                close(slotGuardFd);
+            }
+            std::unique_ptr<Impl> colorBuffer(new Impl(handle, width, height, format));
+            colorBuffer->mColorBufferGl = std::move(colorBufferGl);
+            colorBuffer->mPooledSlot = std::move(pooledSlot);
+            return colorBuffer;
+        }
+
+        int ownedFenceFd = -1;
+        if (acquireFenceFd >= 0) {
+            ownedFenceFd = dup(acquireFenceFd);
+            if (ownedFenceFd < 0) {
+                waitFenceCpu(acquireFenceFd);
+            }
+        }
+        auto colorBufferGl = emulationGl->importAndroidHardwareBufferColorBuffer(
+            width, height, format, handle, srcAhb, ownedFenceFd, nullptr);
         if (!colorBufferGl) {
-            GFXSTREAM_ERROR("Failed to create ColorBufferGl for AHB import:%u.", handle);
+            GFXSTREAM_ERROR("Failed to import RGB AHB ColorBuffer:%u.", handle);
             return nullptr;
         }
-        AHardwareBuffer* boundAhb = nullptr;
-        if (gfxstream::host::IsYuvFormat(format)) {
-            AHardwareBuffer_Desc dstDesc = {
-                .width = width,
-                .height = height,
-                .layers = 1,
-                .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
-                .usage = AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
-                         AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE,
-            };
-            if (AHardwareBuffer_allocate(&dstDesc, &boundAhb) != 0 || !boundAhb) {
-                GFXSTREAM_ERROR("Failed to allocate RGBA8 AHB for YUV video import:%u.", handle);
-                return nullptr;
-            }
-            if (!ColorBufferGl::blitExternalAhbToAhb(srcAhb, acquireFenceFd, boundAhb, width,
-                                                     height) ||
-                !colorBufferGl->importAndroidHardwareBuffer(boundAhb)) {
-                AHardwareBuffer_release(boundAhb);
-                GFXSTREAM_ERROR("Failed to blit/import YUV AHB ColorBuffer:%u.", handle);
-                return nullptr;
-            }
-        } else {
-            if (!colorBufferGl->importAndroidHardwareBuffer(srcAhb)) {
-                GFXSTREAM_ERROR("Failed to import RGB AHB ColorBuffer:%u.", handle);
-                return nullptr;
-            }
-            AHardwareBuffer_acquire(srcAhb);
-            boundAhb = srcAhb;
-        }
+        AHardwareBuffer_acquire(srcAhb);
         std::unique_ptr<Impl> colorBuffer(new Impl(handle, width, height, format));
         colorBuffer->mColorBufferGl = std::move(colorBufferGl);
-        colorBuffer->mOwnedAhb = boundAhb;
+        colorBuffer->mOwnedAhb = srcAhb;
         return colorBuffer;
     }
 #else
