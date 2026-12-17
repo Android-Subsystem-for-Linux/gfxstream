@@ -32,6 +32,7 @@ cc_library(
 cc_library(
     name = "gfxstream_glestranslator_common",
     srcs = [
+        "external_buffer_storage.cpp",
         "framebuffer_data.cpp",
         "gl_background_loader.cpp",
         "gl_dispatch.cpp",

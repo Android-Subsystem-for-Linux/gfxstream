@@ -527,6 +527,9 @@ int gl2_client_context_t::initDispatchByName(void *(*getProc)(const char *, void
 	glGetQueryObjecti64vEXT = (glGetQueryObjecti64vEXT_client_proc_t) getProc("glGetQueryObjecti64vEXT", userData);
 	glGetQueryObjectui64vEXT = (glGetQueryObjectui64vEXT_client_proc_t) getProc("glGetQueryObjectui64vEXT", userData);
 	glPolygonModeNV = (glPolygonModeNV_client_proc_t) getProc("glPolygonModeNV", userData);
+	glBufferStorageEXT = (glBufferStorageEXT_client_proc_t) getProc("glBufferStorageEXT", userData);
+	glBufferStorageExternalBlobAEMU = (glBufferStorageExternalBlobAEMU_client_proc_t) getProc("glBufferStorageExternalBlobAEMU", userData);
+	glReleaseExternalBlobAEMU = (glReleaseExternalBlobAEMU_client_proc_t) getProc("glReleaseExternalBlobAEMU", userData);
 	return 0;
 }
 

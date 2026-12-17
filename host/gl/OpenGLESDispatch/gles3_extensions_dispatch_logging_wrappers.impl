@@ -200,3 +200,18 @@ void glPolygonModeNV_dispatchLoggingWrapper(GLenum face, GLenum mode) {
 	GLDispatch::glPolygonModeNV_underlying(face, mode);
 }
 
+void glBufferStorageEXT_dispatchLoggingWrapper(GLenum target, GLsizeiptr size, const void * data, GLbitfield flags) {
+	DISPATCH_DEBUG_LOG("glBufferStorageEXT(target:0x%X, size:%ld, data:%p, flags:%d)", target, size, data, flags);
+	GLDispatch::glBufferStorageEXT_underlying(target, size, data, flags);
+}
+
+GLenum glBufferStorageExternalBlobAEMU_dispatchLoggingWrapper(GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64 * outBlobId, GLuint64 * outAlignedSize) {
+	DISPATCH_DEBUG_LOG("glBufferStorageExternalBlobAEMU(target:0x%X, size:%ld, flags:%d, outBlobId:%p, outAlignedSize:%p)", target, size, flags, outBlobId, outAlignedSize);
+	return GLDispatch::glBufferStorageExternalBlobAEMU_underlying(target, size, flags, outBlobId, outAlignedSize);
+}
+
+void glReleaseExternalBlobAEMU_dispatchLoggingWrapper(GLuint64 blobId) {
+	DISPATCH_DEBUG_LOG("glReleaseExternalBlobAEMU(blobId:%lu)", blobId);
+	GLDispatch::glReleaseExternalBlobAEMU_underlying(blobId);
+}
+

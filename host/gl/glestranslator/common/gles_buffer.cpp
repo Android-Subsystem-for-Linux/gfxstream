@@ -13,6 +13,7 @@
 * See the License for the specific language governing permissions and
 * limitations under the License.
 */
+#include <common/external_buffer_storage.h>
 #include <common/gles_buffer.h>
 #include <common/gles_context.h>
 #include <string.h>
@@ -37,10 +38,48 @@ bool  GLESbuffer::setBuffer(GLuint size,GLuint usage,const GLvoid* data) {
     return false;
 }
 
+bool  GLESbuffer::setImmutableStorage(GLuint size, GLbitfield flags, const GLvoid* data) {
+    if (!setBuffer(size, GL_STATIC_DRAW, data)) {
+        return false;
+    }
+    m_immutable = true;
+    m_storageFlags = flags;
+    return true;
+}
+
+bool  GLESbuffer::setExternalImmutableStorage(GLuint size,
+                                              GLbitfield flags,
+                                              void* ahb,
+                                              uint64_t ahbBytes) {
+    if (m_externalAhb) {
+        gfxstream::host::gl::releaseExternalBufferAhb(m_externalAhb, m_externalAhbBytes);
+        m_externalAhb = nullptr;
+        m_externalAhbBytes = 0;
+    }
+    if (m_data) {
+        delete [] m_data;
+        m_data = NULL;
+    }
+    m_size = size;
+    m_usage = GL_STATIC_DRAW;
+    m_immutable = true;
+    m_storageFlags = flags;
+    m_externalAhb = ahb;
+    m_externalAhbBytes = ahbBytes;
+    m_conversionManager.clear();
+    return true;
+}
+
 bool  GLESbuffer::setSubBuffer(GLuint offset, GLuint size, const GLvoid* data) {
     if (UINT_MAX - offset < size) return false;
     if(offset + size > m_size) return false;
-    memcpy(m_data+offset,data,size);
+    if (m_externalAhb != nullptr) {
+        return true;
+    }
+    if (!m_data) return false;
+    if (size > 0 && data) {
+        memcpy(m_data+offset,data,size);
+    }
     m_conversionManager.addRange(Range(offset,size));
     m_conversionManager.merge();
     return true;
@@ -52,6 +91,11 @@ void  GLESbuffer::getConversions(const RangeList& rIn,RangeList& rOut) {
 }
 
 GLESbuffer::~GLESbuffer() {
+    if (m_externalAhb) {
+        gfxstream::host::gl::releaseExternalBufferAhb(m_externalAhb, m_externalAhbBytes);
+        m_externalAhb = nullptr;
+        m_externalAhbBytes = 0;
+    }
     if(m_data) {
         delete [] m_data;
     }

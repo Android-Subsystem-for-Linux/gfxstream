@@ -63,40 +63,45 @@ NameSpace::~NameSpace() {
 }
 
 void NameSpace::postLoad(const ObjectData::getObjDataPtr_t& getObjDataPtr) {
-    for (const auto& objData : m_objectDataMap) {
-        GFXSTREAM_DEBUG("%p: try to load object %llu", this, objData.first);
-        if (!objData.second) {
-            // bug: 130631787
-            // GFXSTREAM_FATAL("Fatal: null object data ptr on restore\n");
-            continue;
-        }
-        objData.second->postLoad(getObjDataPtr);
-    }
+    m_objectDataMap.forEachLiveKey_const(
+        [this, &getObjDataPtr](ObjectLocalName localName, const ObjectDataPtr& data) {
+            GFXSTREAM_DEBUG("%p: try to load object %llu", this, localName);
+            if (!data) {
+                // bug: 130631787
+                // GFXSTREAM_FATAL("Fatal: null object data ptr on restore\n");
+                return;
+            }
+            data->postLoad(getObjDataPtr);
+        });
 }
 
 void NameSpace::touchTextures() {
     assert(m_type == NamedObjectType::TEXTURE);
-    for (const auto& obj : m_objectDataMap) {
-        TextureData* texData = (TextureData*)obj.second.get();
-        if (!texData->needRestore()) {
-            GFXSTREAM_DEBUG("%p: texture data %p does not need restore", this, texData);
-            continue;
-        }
-        const SaveableTexturePtr& saveableTexture = texData->getSaveableTexture();
-        if (!saveableTexture.get()) {
-            GFXSTREAM_DEBUG("%p: warning: no saveableTexture for texture data %p", this, texData);
-            continue;
-        }
+    m_objectDataMap.forEachLiveKey_const(
+        [this](ObjectLocalName localName, const ObjectDataPtr& data) {
+            if (!data) {
+                return;
+            }
+            TextureData* texData = (TextureData*)data.get();
+            if (!texData->needRestore()) {
+                GFXSTREAM_DEBUG("%p: texture data %p does not need restore", this, texData);
+                return;
+            }
+            const SaveableTexturePtr& saveableTexture = texData->getSaveableTexture();
+            if (!saveableTexture.get()) {
+                GFXSTREAM_DEBUG("%p: warning: no saveableTexture for texture data %p", this, texData);
+                return;
+            }
 
-        NamedObjectPtr texNamedObj = saveableTexture->getGlobalObject();
-        if (!texNamedObj) {
-            GFXSTREAM_DEBUG("%p: fatal: global object null for texture data %p", this, texData);
-            GFXSTREAM_FATAL("Null global texture object in NameSpace::touchTextures");
-        }
-        setGlobalObject(obj.first, texNamedObj);
-        texData->setGlobalName(texNamedObj->getGlobalName());
-        texData->restore(0, nullptr);
-    }
+            NamedObjectPtr texNamedObj = saveableTexture->getGlobalObject();
+            if (!texNamedObj) {
+                GFXSTREAM_DEBUG("%p: fatal: global object null for texture data %p", this, texData);
+                GFXSTREAM_FATAL("Null global texture object in NameSpace::touchTextures");
+            }
+            setGlobalObject(localName, texNamedObj);
+            texData->setGlobalName(texNamedObj->getGlobalName());
+            texData->restore(0, nullptr);
+        });
 }
 
 void NameSpace::postLoadRestore(const ObjectData::getGlobalName_t& getGlobalName) {
@@ -112,18 +117,22 @@ void NameSpace::postLoadRestore(const ObjectData::getGlobalName_t& getGlobalName
     int numPasses = m_type == NamedObjectType::SHADER_OR_PROGRAM
             ? 2 : 1;
     for (int pass = 0; pass < numPasses; pass ++) {
-        for (const auto& obj : m_objectDataMap) {
-            assert(m_type == ObjectDataType2NamedObjectType(
-                    obj.second->getDataType()));
-            // get global names
-            if ((obj.second->getDataType() == PROGRAM_DATA && pass == 0)
-                    || (obj.second->getDataType() == SHADER_DATA &&
-                            pass == 1)) {
-                continue;
-            }
-            genName(obj.second->getGenNameInfo(), obj.first, false);
-            obj.second->restore(obj.first, getGlobalName);
-        }
+        m_objectDataMap.forEachLiveKey_const(
+            [this, pass, &getGlobalName](ObjectLocalName localName, const ObjectDataPtr& data) {
+                if (!data) {
+                    return;
+                }
+                assert(m_type == ObjectDataType2NamedObjectType(
+                        data->getDataType()));
+                // get global names
+                if ((data->getDataType() == PROGRAM_DATA && pass == 0)
+                        || (data->getDataType() == SHADER_DATA &&
+                                pass == 1)) {
+                    return;
+                }
+                genName(data->getGenNameInfo(), localName, false);
+                data->restore(localName, getGlobalName);
+            });
     }
 }
 
@@ -136,17 +145,22 @@ void NameSpace::preSave(GlobalNameSpace *globalNameSpace) {
     // TODO: skip restoration and write saveableTexture directly to the new
     // snapshot
     touchTextures();
-    for (const auto& obj : m_objectDataMap) {
-        globalNameSpace->preSaveAddTex((TextureData*)obj.second.get());
-    }
+    m_objectDataMap.forEachLiveKey_const(
+        [globalNameSpace](ObjectLocalName /*localName*/, const ObjectDataPtr& data) {
+            if (!data) {
+                return;
+            }
+            globalNameSpace->preSaveAddTex((TextureData*)data.get());
+        });
 }
 
 void NameSpace::onSave(gfxstream::Stream* stream) {
-    stream->putBe32(m_objectDataMap.size());
-    for (const auto& obj : m_objectDataMap) {
-        stream->putBe64(obj.first);
-        obj.second->onSave(stream, getGlobalName(obj.first));
-    }
+    stream->putBe32(m_objectDataMap.countLive());
+    m_objectDataMap.forEachLiveKey_const(
+        [this, stream](ObjectLocalName localName, const ObjectDataPtr& data) {
+            stream->putBe64(localName);
+            data->onSave(stream, getGlobalName(localName));
+        });
 }
 
 static ObjectDataPtr* nullObjectData = new ObjectDataPtr;
@@ -212,7 +226,10 @@ NameSpace::deleteName(ObjectLocalName p_localName)
         m_localToGlobalMap.remove(p_localName);
     }
 
-    m_objectDataMap.erase(p_localName);
+    if (m_objectDataMap.get_const(p_localName)) {
+        *m_objectDataMap.get(p_localName) = *nullObjectData;
+        m_objectDataMap.remove(p_localName);
+    }
     m_boundMap.remove(p_localName);
 }
 
@@ -262,26 +279,30 @@ bool NameSpace::everBound(ObjectLocalName p_localName) const {
     return *boundPtr;
 }
 
-ObjectDataMap::const_iterator NameSpace::objDataMapBegin() const {
-    return m_objectDataMap.begin();
-}
-
-ObjectDataMap::const_iterator NameSpace::objDataMapEnd() const {
-    return m_objectDataMap.end();
+void NameSpace::forEachObjectData(
+        const std::function<void(ObjectLocalName, const ObjectDataPtr&)>& func) const {
+    m_objectDataMap.forEachLiveKey_const(func);
 }
 
 const ObjectDataPtr& NameSpace::getObjectDataPtr(
         ObjectLocalName p_localName) {
-    const auto it = m_objectDataMap.find(p_localName);
-    if (it != m_objectDataMap.end()) {
-        return it->second;
+    const ObjectDataPtr* dataPtr = m_objectDataMap.get_const(p_localName);
+    if (dataPtr && *dataPtr) {
+        return *dataPtr;
     }
     return *nullObjectData;
 }
 
 void NameSpace::setObjectData(ObjectLocalName p_localName,
         ObjectDataPtr data) {
-    m_objectDataMap[p_localName] = std::move(data);
+    if (!data) {
+        if (m_objectDataMap.get_const(p_localName)) {
+            *m_objectDataMap.get(p_localName) = *nullObjectData;
+            m_objectDataMap.remove(p_localName);
+        }
+        return;
+    }
+    m_objectDataMap.add(p_localName, data);
 }
 
 void GlobalNameSpace::preSaveAddEglImage(EglImage* eglImage) {

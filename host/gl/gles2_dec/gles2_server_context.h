@@ -642,6 +642,9 @@ struct gles2_server_context_t {
 	glGetQueryObjecti64vEXT_server_proc_t glGetQueryObjecti64vEXT;
 	glGetQueryObjectui64vEXT_server_proc_t glGetQueryObjectui64vEXT;
 	glPolygonModeNV_server_proc_t glPolygonModeNV;
+	glBufferStorageEXT_server_proc_t glBufferStorageEXT;
+	glBufferStorageExternalBlobAEMU_server_proc_t glBufferStorageExternalBlobAEMU;
+	glReleaseExternalBlobAEMU_server_proc_t glReleaseExternalBlobAEMU;
 	virtual ~gles2_server_context_t() {}
 	int initDispatchByName( void *(*getProc)(const char *name, void *userData), void *userData);
 };

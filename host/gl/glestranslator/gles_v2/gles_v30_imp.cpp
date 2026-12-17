@@ -104,6 +104,20 @@ GL_APICALL void GL_APIENTRY glClearBufferfi(GLenum buffer, GLint drawBuffer, GLf
 GL_APICALL void GL_APIENTRY glGetBufferParameteri64v(GLenum target, GLenum value, GLint64 * data) {
     GET_CTX_V2();
     SET_ERROR_IF(!GLESv2Validate::bufferTarget(ctx, target),GL_INVALID_ENUM);
+    if (value == GL_BUFFER_IMMUTABLE_STORAGE_EXT || value == GL_BUFFER_STORAGE_FLAGS_EXT) {
+        SET_ERROR_IF(!GLESv2Validate::bufferParam(ctx, value), GL_INVALID_ENUM);
+        SET_ERROR_IF(!ctx->isBindedBuffer(target), GL_INVALID_OPERATION);
+        if (data) {
+            GLint param = 0;
+            if (value == GL_BUFFER_IMMUTABLE_STORAGE_EXT) {
+                ctx->getBufferImmutableStorage(target, &param);
+            } else {
+                ctx->getBufferStorageFlags(target, &param);
+            }
+            *data = static_cast<GLint64>(param);
+        }
+        return;
+    }
     ctx->dispatcher().glGetBufferParameteri64v(target, value, data);
 }
 

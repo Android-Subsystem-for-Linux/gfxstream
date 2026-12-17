@@ -467,6 +467,7 @@ static const struct _gl2_funcs_by_name {
 	{"glGetQueryObjecti64vEXT", (void*)glGetQueryObjecti64vEXT},
 	{"glGetQueryObjectui64vEXT", (void*)glGetQueryObjectui64vEXT},
 	{"glPolygonModeNV", (void*)glPolygonModeNV},
+	{"glBufferStorageEXT", (void*)glBufferStorageEXT},
 };
 static const int gl2_num_funcs = sizeof(gl2_funcs_by_name) / sizeof(struct _gl2_funcs_by_name);
 

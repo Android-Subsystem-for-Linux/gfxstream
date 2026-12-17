@@ -16,24 +16,47 @@
 
 #include "gfxstream/guest/GLSharedGroup.h"
 
+#include <cstring>
+
 #include "KeyedVectorUtils.h"
 #include "glUtils.h"
 
 namespace gfxstream {
 namespace guest {
 
+#ifndef GL_DYNAMIC_STORAGE_BIT_EXT
+#define GL_DYNAMIC_STORAGE_BIT_EXT 0x0100
+#endif
+
 /**** BufferData ****/
 
-BufferData::BufferData() : m_size(0), m_usage(0), m_mapped(false) {};
+BufferData::BufferData()
+    : m_size(0),
+      m_usage(0),
+      m_immutable(false),
+      m_storageFlags(0),
+      m_mapped(false),
+      m_mappedAccess(0),
+      m_mappedOffset(0),
+      m_mappedLength(0),
+      m_guest_paddr(0) {}
 
-BufferData::BufferData(GLsizeiptr size, const void* data) :
-    m_size(size), m_usage(0), m_mapped(false) {
+BufferData::BufferData(GLsizeiptr size, const void* data)
+    : m_size(size),
+      m_usage(0),
+      m_immutable(false),
+      m_storageFlags(0),
+      m_mapped(false),
+      m_mappedAccess(0),
+      m_mappedOffset(0),
+      m_mappedLength(0),
+      m_guest_paddr(0) {
 
     if (size > 0) {
         m_fixedBuffer.resize(size);
     }
 
-    if (data) {
+    if (data && size > 0) {
         memcpy(m_fixedBuffer.data(), data, size);
     }
 }
@@ -41,7 +64,11 @@ BufferData::BufferData(GLsizeiptr size, const void* data) :
 /**** ProgramData ****/
 ProgramData::ProgramData() : m_numIndexes(0),
                              m_numAttributes(0),
-                             m_initialized(false) {
+                             m_initialized(false),
+                             m_linkGeneration(0),
+                             m_hasExternalSamplers(false),
+                             m_hasSamplers(false),
+                             m_validationCacheValid(false) {
     m_Indexes = NULL;
     m_attribIndexes = NULL;
     m_refcount = 1;
@@ -54,6 +81,12 @@ void ProgramData::initProgramData(GLuint numIndexes, GLuint numAttributes) {
     m_initialized = true;
     m_numIndexes = numIndexes;
     m_numAttributes = numAttributes;
+    ++m_linkGeneration;
+    m_hasExternalSamplers = false;
+    m_hasSamplers = false;
+    m_validationCacheValid = false;
+    m_cachedUniformValidationInfo.reset();
+    m_cachedAttribValidationInfo.reset();
 
     delete [] m_Indexes;
     delete [] m_attribIndexes;
@@ -85,6 +118,11 @@ void ProgramData::setIndexInfo(
     m_Indexes[index].hostLocsPerElement = 1;
     m_Indexes[index].flags = 0;
     m_Indexes[index].samplerValue = 0;
+    if (type == GL_SAMPLER_2D) {
+        m_hasSamplers = true;
+    }
+    ++m_linkGeneration;
+    m_validationCacheValid = false;
 }
 
 void ProgramData::setAttribInfo(
@@ -95,6 +133,8 @@ void ProgramData::setAttribInfo(
     m_attribIndexes[index].attribLoc = attribLoc;
     m_attribIndexes[index].size = size;
     m_attribIndexes[index].type = type;
+    ++m_linkGeneration;
+    m_validationCacheValid = false;
 }
 
 void ProgramData::setIndexFlags(GLuint index, GLuint flags) {
@@ -102,6 +142,10 @@ void ProgramData::setIndexFlags(GLuint index, GLuint flags) {
     if (index >= m_numIndexes) return;
 
     m_Indexes[index].flags |= flags;
+    if (flags & INDEX_FLAG_SAMPLER_EXTERNAL) {
+        m_hasExternalSamplers = true;
+        ++m_linkGeneration;
+    }
 }
 
 GLuint ProgramData::getIndexForLocation(GLint location) {
@@ -274,6 +318,28 @@ AttribValidationInfo ProgramData::compileAttribValidationInfo(bool* error) const
 
     return res;
 }
+
+void ProgramData::ensureValidationCache() const {
+    if (m_validationCacheValid) {
+        return;
+    }
+    bool error = false;
+    m_cachedUniformValidationInfo =
+        std::make_shared<UniformValidationInfo>(compileValidationInfo(&error));
+    m_cachedAttribValidationInfo =
+        std::make_shared<AttribValidationInfo>(compileAttribValidationInfo(&error));
+    m_validationCacheValid = true;
+}
+
+std::shared_ptr<const UniformValidationInfo> ProgramData::getCachedUniformValidationInfo() const {
+    ensureValidationCache();
+    return m_cachedUniformValidationInfo;
+}
+
+std::shared_ptr<const AttribValidationInfo> ProgramData::getCachedAttribValidationInfo() const {
+    ensureValidationCache();
+    return m_cachedAttribValidationInfo;
+}
 /***** GLSharedGroup ****/
 
 GLSharedGroup::GLSharedGroup() { }
@@ -333,6 +399,45 @@ void GLSharedGroup::updateBufferData(GLuint bufferId, GLsizeiptr size, const voi
     m_buffers[bufferId] = new BufferData(size, data);
 }
 
+void GLSharedGroup::setBufferStorage(GLuint bufferId,
+                                     GLsizeiptr size,
+                                     const void* data,
+                                     GLbitfield flags) {
+    AutoLock<Lock> _lock(m_lock);
+
+    BufferData* currentBuffer = findObjectOrDefault(m_buffers, bufferId);
+    if (currentBuffer) delete currentBuffer;
+
+    auto* buf = new BufferData(size, data);
+    buf->m_usage = GL_STATIC_DRAW;
+    buf->m_immutable = true;
+    buf->m_storageFlags = flags;
+    m_buffers[bufferId] = buf;
+}
+
+void GLSharedGroup::setExternalBufferStorage(GLuint bufferId,
+                                             GLsizeiptr size,
+                                             GLbitfield flags,
+                                             std::shared_ptr<ExternalBlobMapping> mapping) {
+    AutoLock<Lock> _lock(m_lock);
+
+    BufferData* currentBuffer = findObjectOrDefault(m_buffers, bufferId);
+    if (currentBuffer) delete currentBuffer;
+
+    auto* buf = new BufferData();
+    buf->m_usage = GL_STATIC_DRAW;
+    buf->m_immutable = true;
+    buf->m_storageFlags = flags;
+    if (mapping && mapping->ptr() && size > 0 &&
+        mapping->size() >= static_cast<size_t>(size)) {
+        buf->m_size = size;
+        buf->m_externalMapping = std::move(mapping);
+    } else {
+        buf->m_size = 0;
+    }
+    m_buffers[bufferId] = buf;
+}
+
 void GLSharedGroup::setBufferUsage(GLuint bufferId, GLenum usage) {
 
     AutoLock<Lock> _lock(m_lock);
@@ -372,13 +477,22 @@ GLenum GLSharedGroup::subUpdateBufferData(GLuint bufferId, GLintptr offset, GLsi
 
     BufferData* buf = findObjectOrDefault(m_buffers, bufferId);
 
-    if ((!buf) || (buf->m_size < offset+size) || (offset < 0) || (size<0)) {
+    if (!buf) {
+        return GL_INVALID_VALUE;
+    }
+    if (buf->m_immutable && !(buf->m_storageFlags & GL_DYNAMIC_STORAGE_BIT_EXT)) {
+        return GL_INVALID_OPERATION;
+    }
+    if ((offset < 0) || (size < 0) || (offset > buf->m_size) || (size > buf->m_size - offset)) {
         return GL_INVALID_VALUE;
     }
 
-    memcpy(&buf->m_fixedBuffer[offset], data, size);
-
-    buf->m_indexRangeCache.invalidateRange((size_t)offset, (size_t)size);
+    if (!buf->isExternalPersistent()) {
+        if (size > 0 && data) {
+            memcpy(&buf->m_fixedBuffer[offset], data, size);
+        }
+        buf->m_indexRangeCache.invalidateRange((size_t)offset, (size_t)size);
+    }
     return GL_NO_ERROR;
 }
 
@@ -434,6 +548,44 @@ void GLSharedGroup::onUseProgram(GLuint previous, GLuint next) {
     ProgramData* pData = findObjectOrDefault(m_programs, next);
     if (!pData) return;
     pData->incRef();
+}
+
+GLSharedGroup::UseProgramResult GLSharedGroup::useProgram(GLuint previous, GLuint next) {
+    UseProgramResult res;
+    AutoLock<Lock> _lock(m_lock);
+
+    if (next != 0) {
+        ProgramData* pData = getProgramDataLocked(next);
+        if (!pData) {
+            if (findObjectOrDefault(m_shaders, next) != NULL) {
+                res.error = GL_INVALID_OPERATION;
+            } else {
+                res.error = GL_INVALID_VALUE;
+            }
+            return res;
+        }
+
+        if (previous != next) {
+            if (previous) {
+                deleteProgramDataLocked(previous);
+            }
+            ProgramData* direct = findObjectOrDefault(m_programs, next);
+            if (direct) {
+                direct->incRef();
+            }
+        }
+
+        res.linkStatus = pData->getLinkStatus();
+        res.linkGeneration = pData->getLinkGeneration();
+        res.hasExternalSamplers = pData->hasExternalSamplers();
+        res.hasSamplers = pData->hasSamplers();
+        res.uniformValidationInfo = pData->getCachedUniformValidationInfo();
+        res.attribValidationInfo = pData->getCachedAttribValidationInfo();
+    } else if (previous != 0) {
+        deleteProgramDataLocked(previous);
+    }
+
+    return res;
 }
 
 bool GLSharedGroup::isProgramInitialized(GLuint program) {
@@ -894,6 +1046,36 @@ AttribValidationInfo GLSharedGroup::getAttribValidationInfo(GLuint program) {
 
     bool error; (void)error;
     return pData->compileAttribValidationInfo(&error);
+}
+
+std::shared_ptr<const UniformValidationInfo> GLSharedGroup::getCachedUniformValidationInfo(
+        GLuint program) {
+    AutoLock<Lock> _lock(m_lock);
+    ProgramData* pData = getProgramDataLocked(program);
+    if (!pData) return nullptr;
+    return pData->getCachedUniformValidationInfo();
+}
+
+std::shared_ptr<const AttribValidationInfo> GLSharedGroup::getCachedAttribValidationInfo(
+        GLuint program) {
+    AutoLock<Lock> _lock(m_lock);
+    ProgramData* pData = getProgramDataLocked(program);
+    if (!pData) return nullptr;
+    return pData->getCachedAttribValidationInfo();
+}
+
+uint64_t GLSharedGroup::getProgramLinkGeneration(GLuint program) {
+    AutoLock<Lock> _lock(m_lock);
+    ProgramData* pData = getProgramDataLocked(program);
+    if (!pData) return 0;
+    return pData->getLinkGeneration();
+}
+
+bool GLSharedGroup::programHasSamplers(GLuint program) {
+    AutoLock<Lock> _lock(m_lock);
+    ProgramData* pData = getProgramDataLocked(program);
+    if (!pData) return false;
+    return pData->hasSamplers();
 }
 
 void GLSharedGroup::setProgramLinkStatus(GLuint program, GLint linkStatus) {

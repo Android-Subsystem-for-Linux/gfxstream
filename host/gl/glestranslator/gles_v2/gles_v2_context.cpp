@@ -241,6 +241,7 @@ void GLESv2Context::enableArr(GLenum arrType, bool enable) {
     uint32_t index = (uint32_t)arrType;
     if (index >= kMaxVertexAttributes) return;
     m_currVaoState.attribInfo()[index].enable(enable);
+    m_currVaoState.vaoState().updateClientAttribMaskBit(index);
 }
 
 const GLESpointer* GLESv2Context::getPointer(GLenum arrType) {
@@ -793,6 +794,7 @@ void GLESv2Context::setVertexAttribBindingIndex(GLuint attribindex, GLuint bindi
     if (attribindex >= kMaxVertexAttributes) return;
 
     m_currVaoState.attribInfo()[attribindex].setBindingIndex(bindingindex);
+    m_currVaoState.vaoState().updateClientAttribMaskBit(attribindex);
 }
 
 void GLESv2Context::setVertexAttribFormat(GLuint attribindex, GLint size, GLenum type, GLboolean normalized, GLuint reloffset, bool isInt) {
@@ -937,6 +939,9 @@ static void InitExtensionString(GLSupport& glSupport, std::string& ext) {
     }
     if (glSupport.ext_GL_EXT_disjoint_timer_query) {
         ext += "GL_EXT_disjoint_timer_query ";
+    }
+    if (glSupport.ext_GL_EXT_buffer_storage) {
+        ext += "GL_EXT_buffer_storage ";
     }
     if (glSupport.ext_GL_KHR_texture_compression_astc_ldr && glSupport.hasAstcSupport) {
         ext += "GL_KHR_texture_compression_astc_ldr ";

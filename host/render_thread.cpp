@@ -32,6 +32,7 @@
 #endif
 #include "gfxstream/common/logging.h"
 #include "gfxstream/host/ChecksumCalculatorThreadInfo.h"
+#include "gfxstream/host/external_object_manager.h"
 #include "gfxstream/host/stream_utils.h"
 #include "gfxstream/synchronization/Lock.h"
 #include "gfxstream/synchronization/MessageChannel.h"
@@ -432,11 +433,19 @@ intptr_t RenderThread::main() {
         tInfo->m_vkInfo.emplace();
     }
 
+    struct ScopedVirtioGpuCtxId {
+        explicit ScopedVirtioGpuCtxId(uint32_t ctxId) { setCurrentVirtioGpuContextId(ctxId); }
+        ~ScopedVirtioGpuCtxId() { setCurrentVirtioGpuContextId(0); }
+    };
+    const uint32_t activeVirtioGpuCtxId =
+        (mContextId && mContextId != INVALID_CONTEXT_ID) ? mContextId : 0;
+    ScopedVirtioGpuCtxId scopedVirtioGpuCtxId(activeVirtioGpuCtxId);
+
     std::shared_ptr<const ProcessResources> processResources;
-    if (mContextId && mContextId != INVALID_CONTEXT_ID) {
-        tInfo->m_virtioGpuCtxId = mContextId;
-        tInfo->setPuid(mContextId);
-        processResources = FrameBuffer::getFB()->getProcessResources(mContextId);
+    if (activeVirtioGpuCtxId != 0) {
+        tInfo->m_virtioGpuCtxId = activeVirtioGpuCtxId;
+        tInfo->setPuid(activeVirtioGpuCtxId);
+        processResources = FrameBuffer::getFB()->getProcessResources(activeVirtioGpuCtxId);
         tInfo->setProcessResources(processResources);
     }
 

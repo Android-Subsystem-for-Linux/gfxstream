@@ -418,10 +418,23 @@ public:
                mDispatcher.eglWaitSyncKHR != nullptr &&
                mDispatcher.eglGetSyncAttribKHR != nullptr;
     }
+    bool supportsCreateContextNoError() override {
+        if (mDisplay == EGL_NO_DISPLAY) {
+            return false;
+        }
+        mDispatcher.ensureThreadInitialized();
+        const char* exts = mDispatcher.eglQueryString(mDisplay, EGL_EXTENSIONS);
+        return exts != nullptr && HasExtension(exts, "EGL_KHR_create_context_no_error");
+    }
     virtual std::shared_ptr<Context>
     createContext(EGLint profileMask,
                   const PixelFormat* pixelFormat,
                   Context* sharedContext) override;
+    std::shared_ptr<Context>
+    createContext(EGLint profileMask,
+                  const PixelFormat* pixelFormat,
+                  Context* sharedContext,
+                  bool noError) override;
     Surface* createPbufferSurface(const PixelFormat* pixelFormat,
                                   const PbufferInfo* info);
     Surface* createWindowSurface(PixelFormat* pf, EGLNativeWindowType win);
@@ -857,6 +870,14 @@ std::shared_ptr<Context>
 EglOsEglDisplay::createContext(EGLint profileMask,
                                const PixelFormat* pixelFormat,
                                Context* sharedContext) {
+    return createContext(profileMask, pixelFormat, sharedContext, false);
+}
+
+std::shared_ptr<Context>
+EglOsEglDisplay::createContext(EGLint profileMask,
+                               const PixelFormat* pixelFormat,
+                               Context* sharedContext,
+                               bool noError) {
     (void)profileMask;
 
     D("%s\n", __FUNCTION__);
@@ -873,13 +894,17 @@ EglOsEglDisplay::createContext(EGLint profileMask,
     // TODO (b/207426737): remove Imagination-specific workaround
     bool disable_robustness = vendor && (strcmp(vendor, "Imagination Technologies") == 0);
 
-    bool disableValidation = gfxstream::base::getEnvironmentVariable("ANDROID_EMUGL_EGL_VALIDATION") == "0";
-    if (exts != nullptr && HasExtension(exts, "EGL_KHR_create_context_no_error") && disableValidation) {
+    bool disableValidation = noError ||
+        (gfxstream::base::getEnvironmentVariable("ANDROID_EMUGL_EGL_VALIDATION") == "0");
+    bool useNoError =
+        exts != nullptr && HasExtension(exts, "EGL_KHR_create_context_no_error") && disableValidation;
+    if (useNoError) {
         attributes.push_back(EGL_CONTEXT_OPENGL_NO_ERROR_KHR);
         attributes.push_back(EGL_TRUE);
     }
 
-    if (exts != nullptr && HasExtension(exts, "EGL_EXT_create_context_robustness") && !disable_robustness) {
+    if (!useNoError && exts != nullptr &&
+        HasExtension(exts, "EGL_EXT_create_context_robustness") && !disable_robustness) {
         attributes.push_back(EGL_CONTEXT_OPENGL_RESET_NOTIFICATION_STRATEGY_EXT);
         attributes.push_back(EGL_LOSE_CONTEXT_ON_RESET_EXT);
     }
