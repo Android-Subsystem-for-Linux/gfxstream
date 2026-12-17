@@ -81,7 +81,7 @@ class EmulatedEglFenceSync {
     // wait() wraps eglClientWaitSyncKHR. During such a wait, we need
     // to increment the reference count while the wait is active,
     // in case there is a concurrent call to eglDestroySyncKHR (1).
-    EGLint wait(uint64_t timeout);
+    EGLint wait(uint64_t timeout, EGLint flags = EGL_SYNC_FLUSH_COMMANDS_BIT_KHR);
 
     // waitAsync wraps eglWaitSyncKHR.
     void waitAsync();
