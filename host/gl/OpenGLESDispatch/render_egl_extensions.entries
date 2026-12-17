@@ -20,6 +20,7 @@ void* eglSetImageFenceANDROID(EGLDisplay display, EGLImageKHR image);
 void eglWaitImageFenceANDROID(EGLDisplay display, void* fence);
 EGLBoolean eglQueryVulkanInteropSupportANDROID(void);
 EGLBoolean eglGetSyncAttribKHR(EGLDisplay display, EGLSync sync, EGLint attribute, EGLint *value);
+EGLint eglDupNativeFenceFDANDROID(EGLDisplay display, EGLSyncKHR sync);
 EGLDisplay eglGetNativeDisplayANDROID(EGLDisplay display);
 EGLContext eglGetNativeContextANDROID(EGLDisplay display, EGLContext context);
 EGLImage eglGetNativeImageANDROID(EGLDisplay display, EGLImage image);

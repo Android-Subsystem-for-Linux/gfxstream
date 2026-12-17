@@ -5453,15 +5453,30 @@ class VkDecoderGlobalState::Impl {
 
         *pFence = VK_NULL_HANDLE;
 
+        bool hostSupportsSyncFdFence = false;
+        VkExportFenceCreateInfo hostExportFenceInfo = {
+            VK_STRUCTURE_TYPE_EXPORT_FENCE_CREATE_INFO,
+            nullptr,
+            VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT,
+        };
+
         if (exportSyncFd) {
-            // Remove VkExportFenceCreateInfo, since host doesn't need to create
-            // an exportable fence in this case
+            // Remove guest VkExportFenceCreateInfo first; re-attach a host SYNC_FD
+            // export struct only when the host driver supports VK_KHR_external_fence_fd.
             vk_struct_chain_remove(exportFenceInfoPtr, &localCreateInfo);
             std::lock_guard<std::mutex> lock(mMutex);
             auto* deviceInfo = gfxstream::base::find(mDeviceInfo, device);
             if (!deviceInfo) return VK_ERROR_OUT_OF_HOST_MEMORY;
             if (isWaitStateDeviceLost(deviceInfo->asyncWaitState)) {
                 return VK_ERROR_DEVICE_LOST;
+            }
+            hostSupportsSyncFdFence =
+                (deviceInfo->externalFenceInfo.supportedFenceHandleTypes &
+                 VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT) != 0 &&
+                vk->vkGetFenceFdKHR != nullptr;
+            if (hostSupportsSyncFdFence) {
+                hostExportFenceInfo.pNext = localCreateInfo.pNext;
+                localCreateInfo.pNext = &hostExportFenceInfo;
             }
             VkFence reused = VK_NULL_HANDLE;
             VkResult popRes = deviceInfo->externalFencePool->pop(
@@ -5482,6 +5497,7 @@ class VkDecoderGlobalState::Impl {
                 fenceInfo.boxed = new_boxed_non_dispatchable_VkFence(reused);
                 *pFence = fenceInfo.boxed.value();
                 fenceInfo.external = true;
+                fenceInfo.hostExportableSyncFd = hostSupportsSyncFdFence;
                 fenceInfo.generation = ++mNextFenceGeneration;
                 fenceInfo.pendingExportWaits = 0;
                 fenceInfo.recycleWhenExportWaitsDone = false;
@@ -5517,6 +5533,7 @@ class VkDecoderGlobalState::Impl {
             fenceInfo.boxed = new_boxed_non_dispatchable_VkFence(*pFence);
             *pFence = fenceInfo.boxed.value();
             fenceInfo.external = exportSyncFd;
+            fenceInfo.hostExportableSyncFd = hostSupportsSyncFdFence;
             fenceInfo.generation = ++mNextFenceGeneration;
             fenceInfo.pendingExportWaits = 0;
             fenceInfo.recycleWhenExportWaitsDone = false;
@@ -5668,6 +5685,11 @@ class VkDecoderGlobalState::Impl {
 
         // For external fences, we unilaterally put them in the pool to ensure they finish
         // TODO: should store creation info / pNext chain per fence and re-apply?
+        VkExportFenceCreateInfo hostExportFenceInfo = {
+            VK_STRUCTURE_TYPE_EXPORT_FENCE_CREATE_INFO,
+            nullptr,
+            VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT,
+        };
         VkFenceCreateInfo createInfo{
             .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
             .pNext = 0,
@@ -5680,6 +5702,13 @@ class VkDecoderGlobalState::Impl {
         if (!deviceInfo) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
         if (isWaitStateDeviceLost(deviceInfo->asyncWaitState)) {
             return VK_ERROR_DEVICE_LOST;
+        }
+        const bool hostSupportsSyncFdFence =
+            (deviceInfo->externalFenceInfo.supportedFenceHandleTypes &
+             VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT) != 0 &&
+            vk->vkGetFenceFdKHR != nullptr;
+        if (hostSupportsSyncFdFence) {
+            createInfo.pNext = &hostExportFenceInfo;
         }
         for (auto fence : externalFences) {
             auto fenceInfoIt = mFenceInfo.find(fence);
@@ -5721,6 +5750,7 @@ class VkDecoderGlobalState::Impl {
             replacementInfo.vk = vk;
             replacementInfo.boxed = boxed_fence;
             replacementInfo.external = true;
+            replacementInfo.hostExportableSyncFd = hostSupportsSyncFdFence;
             replacementInfo.generation = ++mNextFenceGeneration;
             replacementInfo.setState(FenceInfo::State::kNotWaitable);
 
@@ -5734,6 +5764,82 @@ class VkDecoderGlobalState::Impl {
         }
 
         return VK_SUCCESS;
+    }
+
+    VkResult on_vkGetFenceFdKHR(Boxed<VkDevice> boxed_device,
+                                const VkFenceGetFdInfoKHR* pGetFdInfo, int* pFd) {
+        if (!pGetFdInfo || !pFd) {
+            return VK_ERROR_INITIALIZATION_FAILED;
+        }
+        *pFd = -1;
+#ifdef _WIN32
+        (void)boxed_device;
+        return VK_ERROR_FEATURE_NOT_PRESENT;
+#else
+        if (pGetFdInfo->handleType != VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT) {
+            return VK_ERROR_FEATURE_NOT_PRESENT;
+        }
+        auto device = unbox_VkDevice(boxed_device);
+        auto vk = dispatch_VkDevice(boxed_device);
+        if (!vk || !vk->vkGetFenceFdKHR) {
+            return VK_ERROR_FEATURE_NOT_PRESENT;
+        }
+
+        uint32_t virtioGpuContextId = 0;
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            auto* deviceInfo = gfxstream::base::find(mDeviceInfo, device);
+            if (!deviceInfo) {
+                return VK_ERROR_DEVICE_LOST;
+            }
+            if (isWaitStateDeviceLost(deviceInfo->asyncWaitState)) {
+                return VK_ERROR_DEVICE_LOST;
+            }
+            auto* fenceInfo = gfxstream::base::find(mFenceInfo, pGetFdInfo->fence);
+            if (!fenceInfo || !fenceInfo->hostExportableSyncFd) {
+                return VK_ERROR_FEATURE_NOT_PRESENT;
+            }
+            if (!deviceInfo->virtioGpuContextId || *deviceInfo->virtioGpuContextId == 0) {
+                return VK_ERROR_FEATURE_NOT_PRESENT;
+            }
+            virtioGpuContextId = *deviceInfo->virtioGpuContextId;
+        }
+
+        int hostFd = -1;
+        VkResult res = vk->vkGetFenceFdKHR(device, pGetFdInfo, &hostFd);
+        if (res != VK_SUCCESS) {
+            if (res == VK_ERROR_DEVICE_LOST) {
+                markDeviceLost(device);
+            }
+            return res;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(mMutex);
+            if (auto* fenceInfo = gfxstream::base::find(mFenceInfo, pGetFdInfo->fence)) {
+                // SYNC_FD export performs temporary transference and resets the host fence.
+                fenceInfo->setState(FenceInfo::State::kNotWaitable);
+            }
+        }
+
+        if (hostFd < 0) {
+            // Fence is already signaled on the host (valid per Vulkan spec for SYNC_FD).
+            *pFd = 0;
+            return VK_SUCCESS;
+        }
+
+        static std::atomic<uint32_t> sNextSyncFdId{1};
+        uint32_t syncId = sNextSyncFdId.fetch_add(1, std::memory_order_relaxed) & 0x7fffffffU;
+        if (syncId == 0) {
+            syncId = sNextSyncFdId.fetch_add(1, std::memory_order_relaxed) & 0x7fffffffU;
+            if (syncId == 0) syncId = 1;
+        }
+        ExternalObjectManager::get()->addSyncDescriptorInfo(
+            virtioGpuContextId, static_cast<uint64_t>(syncId), ManagedDescriptor(hostFd),
+            STREAM_HANDLE_TYPE_SIGNAL_SYNC_FD);
+        *pFd = static_cast<int>(syncId);
+        return VK_SUCCESS;
+#endif
     }
 
     VkResult on_vkImportSemaphoreFdKHR(gfxstream::base::BumpPool* pool, VkSnapshotApiCallHandle,
@@ -14198,6 +14304,8 @@ class VkDecoderGlobalState::Impl {
                 VK_KHR_EXTERNAL_SEMAPHORE_WIN32_EXTENSION_NAME,
 #elif defined(__QNX__) || defined(__unix__)
                 VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
+                VK_KHR_EXTERNAL_FENCE_EXTENSION_NAME,
+                VK_KHR_EXTERNAL_FENCE_FD_EXTENSION_NAME,
 #endif
             });
 
@@ -14409,7 +14517,8 @@ class VkDecoderGlobalState::Impl {
             getPhysicalDeviceExternalFenceProperties(physicalDevice, &externalFenceInfo,
                                                      &externalFenceProps);
 
-            if ((externalFenceProps.externalFenceFeatures &
+            if (handleType != VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT &&
+                (externalFenceProps.externalFenceFeatures &
                  (VK_EXTERNAL_FENCE_FEATURE_IMPORTABLE_BIT)) == 0) {
                 continue;
             }
@@ -15960,6 +16069,11 @@ VkResult VkDecoderGlobalState::on_vkResetFences(gfxstream::base::BumpPool* pool,
                                                 VkDevice device, uint32_t fenceCount,
                                                 const VkFence* pFences) {
     return mImpl->on_vkResetFences(pool, apiCallHandle, Boxed<VkDevice>(device), fenceCount, pFences);
+}
+
+VkResult VkDecoderGlobalState::on_vkGetFenceFdKHR(VkDevice device,
+                                                  const VkFenceGetFdInfoKHR* pGetFdInfo, int* pFd) {
+    return mImpl->on_vkGetFenceFdKHR(Boxed<VkDevice>(device), pGetFdInfo, pFd);
 }
 
 void VkDecoderGlobalState::on_vkDestroyFence(gfxstream::base::BumpPool* pool,
