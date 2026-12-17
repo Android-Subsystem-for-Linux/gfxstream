@@ -22,7 +22,7 @@
 namespace gfxstream {
 namespace host {
 
-constexpr const int kAsgWriteBufferSize = 1048576;
+constexpr const int kAsgWriteBufferSize = 2097152;
 constexpr const int kAsgWriteStepSize = 262144;
 constexpr const int kAsgDataRingSize = 524288;
 constexpr const int kAsgDrawFlushInterval = 10000;
