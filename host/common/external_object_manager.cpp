@@ -14,6 +14,9 @@
 #include "gfxstream/host/external_object_manager.h"
 
 #include <utility>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace gfxstream {
 namespace host {
@@ -143,6 +146,33 @@ bool ExternalObjectManager::resolveExternalAhb(uint32_t handle, ExternalAhbInfo*
         return false;
     }
     return resolver(opaque, handle, out);
+}
+
+void ExternalObjectManager::setExternalAhbReleaseFenceCallback(
+    ExternalAhbReleaseFenceCallback callback, void* opaque) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mExternalAhbReleaseFenceCallback = callback;
+    mExternalAhbReleaseFenceOpaque = opaque;
+}
+
+void ExternalObjectManager::notifyExternalAhbReleaseFence(uint32_t handle, int fenceFd) {
+    if (fenceFd < 0) {
+        return;
+    }
+    ExternalAhbReleaseFenceCallback callback = nullptr;
+    void* opaque = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        callback = mExternalAhbReleaseFenceCallback;
+        opaque = mExternalAhbReleaseFenceOpaque;
+    }
+    if (callback != nullptr) {
+        callback(opaque, handle, fenceFd);
+    } else {
+#ifndef _WIN32
+        close(fenceFd);
+#endif
+    }
 }
 
 }  // namespace host

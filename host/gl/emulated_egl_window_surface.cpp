@@ -136,6 +136,9 @@ bool EmulatedEglWindowSurface::flushColorBuffer() {
     if (cbGl) {
         cbGl->blitFromCurrentReadBuffer();
     }
+#ifdef __ANDROID__
+    mDrawContext->flushTrackedVideoSlots(/*isFinish=*/false);
+#endif
 
     if (needToSet) {
         // restore current context/surface

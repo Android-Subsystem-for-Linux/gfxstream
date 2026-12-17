@@ -35,9 +35,63 @@ using gfxstream::Stream;
 
 static thread_local RenderThreadInfoGl* tlThreadInfo = nullptr;
 
+#ifdef __ANDROID__
+namespace {
+
+void gles1_APIENTRY wrappedGles1Flush() {
+    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+        tInfo && tInfo->currContext && tInfo->currContext->hasTrackedVideoSlots()) {
+        tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/false);
+        return;
+    }
+    if (s_gles1.glFlush) {
+        s_gles1.glFlush();
+    }
+}
+
+void gles1_APIENTRY wrappedGles1Finish() {
+    if (s_gles1.glFinish) {
+        s_gles1.glFinish();
+    }
+    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+        tInfo && tInfo->currContext) {
+        tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/true);
+    }
+}
+
+void gles2_APIENTRY wrappedGles2Flush() {
+    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+        tInfo && tInfo->currContext && tInfo->currContext->hasTrackedVideoSlots()) {
+        tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/false);
+        return;
+    }
+    if (s_gles2.glFlush) {
+        s_gles2.glFlush();
+    }
+}
+
+void gles2_APIENTRY wrappedGles2Finish() {
+    if (s_gles2.glFinish) {
+        s_gles2.glFinish();
+    }
+    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+        tInfo && tInfo->currContext) {
+        tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/true);
+    }
+}
+
+}  // namespace
+#endif
+
 RenderThreadInfoGl::RenderThreadInfoGl(EmulationGl* emulationGl) : m_emulationGl(emulationGl) {
     m_glDec.initGL(gles1_dispatch_get_proc_func, nullptr);
     m_gl2Dec.initGL(gles2_dispatch_get_proc_func, nullptr);
+#ifdef __ANDROID__
+    m_glDec.glFlush = wrappedGles1Flush;
+    m_glDec.glFinish = wrappedGles1Finish;
+    m_gl2Dec.glFlush = wrappedGles2Flush;
+    m_gl2Dec.glFinish = wrappedGles2Finish;
+#endif
 
     if (tlThreadInfo != nullptr) {
       GFXSTREAM_FATAL("Attempted to set thread local GL render thread info twice.");
@@ -64,6 +118,9 @@ void RenderThreadInfoGl::finishBeforeSnapshot() {
     } else {
         s_gles1.glFinish();
     }
+#ifdef __ANDROID__
+    currContext->flushTrackedVideoSlots(/*isFinish=*/true);
+#endif
 }
 
 void RenderThreadInfoGl::onSave(Stream* stream) {

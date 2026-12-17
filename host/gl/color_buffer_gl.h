@@ -22,6 +22,11 @@
 #include <GLES3/gl3.h>
 
 #include <array>
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
+#include <atomic>
+#include <mutex>
+#endif
 #include <memory>
 #include <optional>
 #include <unordered_map>
@@ -75,6 +80,31 @@ namespace gl {
 class TextureDraw;
 class TextureResize;
 class YUVConverter;
+
+#ifdef __ANDROID__
+struct PooledRgbaSlot {
+    AHardwareBuffer* ahb = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    EGLDisplay blitterDisp = EGL_NO_DISPLAY;
+    EGLImageKHR blitterDstImg = EGL_NO_IMAGE_KHR;
+    GLuint blitterDstTex = 0;
+    GLuint blitterFbo = 0;
+    uint64_t blitterGen = 0;
+    bool pooled = false;
+    std::atomic<uint32_t> pendingReaders{0};
+    std::mutex syncMu;
+    int lastReadFenceFd = -1;
+
+    PooledRgbaSlot() = default;
+    ~PooledRgbaSlot();
+    PooledRgbaSlot(const PooledRgbaSlot&) = delete;
+    PooledRgbaSlot& operator=(const PooledRgbaSlot&) = delete;
+
+    // Takes ownership of |fenceFd| and merges it into |lastReadFenceFd|.
+    void recordReadFence(int fenceFd);
+};
+#endif
 
 class ColorBufferGl {
    public:
@@ -209,9 +239,19 @@ class ColorBufferGl {
     bool importMemory(gfxstream::base::ManagedDescriptor externalDescriptor, uint64_t size,
                       bool dedicated, bool linearTiling);
 #ifdef __ANDROID__
+    static std::unique_ptr<ColorBufferGl> createFromExternalAhb(
+        EGLDisplay display, int width, int height, GfxstreamFormat format, HandleType handle,
+        ContextHelper* helper, TextureDraw* textureDraw, bool fastBlitSupported,
+        const gfxstream::host::FeatureSet& features, PixelReadFormats& pixelReadFormats,
+        void* ahb, int ownedAcquireFenceFd, std::shared_ptr<PooledRgbaSlot> pooledVideoSlot);
+
     bool importAndroidHardwareBuffer(void* ahb);
-    static bool blitExternalAhbToAhb(void* srcAhb, int acquireFenceFd, void* dstAhb, uint32_t width,
-                                     uint32_t height);
+    static bool acquireAndBlitExternalAhb(void* srcAhb, int acquireFenceFd, uint32_t width,
+                                          uint32_t height,
+                                          std::shared_ptr<PooledRgbaSlot>* outSlot,
+                                          int* outBlitDoneFenceFd);
+    static void returnPooledRgbaSlot(std::shared_ptr<PooledRgbaSlot> slot);
+    static void teardownExternalAhbBlitter();
 #endif
     // Change to EGL native pixmap
     bool importEglNativePixmap(void* pixmap, bool preserveContent);
@@ -275,6 +315,9 @@ class ColorBufferGl {
     uint32_t m_displayId = 0;
     bool m_BRSwizzle = false;
     bool m_usesRgbaBacking = false;
+#ifdef __ANDROID__
+    std::shared_ptr<PooledRgbaSlot> m_pooledVideoSlot;
+#endif
 };
 
 typedef std::shared_ptr<ColorBufferGl> ColorBufferGlPtr;

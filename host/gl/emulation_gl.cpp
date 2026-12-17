@@ -645,6 +645,9 @@ std::unique_ptr<EmulationGl> EmulationGl::create(uint32_t width, uint32_t height
 }
 
 EmulationGl::~EmulationGl() {
+#ifdef __ANDROID__
+    ColorBufferGl::teardownExternalAhbBlitter();
+#endif
     if (mPbufferSurface) {
         const auto* displaySurfaceGl =
             reinterpret_cast<const DisplaySurfaceGl*>(mPbufferSurface->getImpl());
@@ -854,6 +857,17 @@ std::unique_ptr<ColorBufferGl> EmulationGl::createColorBuffer(uint32_t width, ui
                                  isFastBlitSupported(), mFeatures, mPixelReadFormats);
 }
 
+#ifdef __ANDROID__
+std::unique_ptr<ColorBufferGl> EmulationGl::importAndroidHardwareBufferColorBuffer(
+    uint32_t width, uint32_t height, GfxstreamFormat format, HandleType handle, void* ahb,
+    int ownedAcquireFenceFd, std::shared_ptr<PooledRgbaSlot> pooledVideoSlot) {
+    return ColorBufferGl::createFromExternalAhb(
+        mEglDisplay, width, height, format, handle, getColorBufferContextHelper(),
+        mTextureDraw.get(), isFastBlitSupported(), mFeatures, mPixelReadFormats, ahb,
+        ownedAcquireFenceFd, std::move(pooledVideoSlot));
+}
+#endif
+
 std::unique_ptr<ColorBufferGl> EmulationGl::loadColorBuffer(gfxstream::Stream* stream) {
     return ColorBufferGl::onLoad(stream, mEglDisplay, getColorBufferContextHelper(),
                                  mTextureDraw.get(), isFastBlitSupported(), mFeatures,
@@ -905,6 +919,13 @@ uint64_t EmulationGl::createEmulatedEglFenceSync(EGLenum type, int destroyWhenSi
             if (fenceFd >= 0) {
                 *outNativeFenceFd = static_cast<int>(fenceFd);
                 if (destroyWhenSignaled) {
+#ifdef __ANDROID__
+                    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+                        tInfo && tInfo->currContext) {
+                        tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/false,
+                                                                   *outNativeFenceFd);
+                    }
+#endif
                     s_egl.eglDestroySyncKHR(mEglDisplay, nativeSync);
                     static std::atomic<uint64_t> sNextExportOnlySyncId{1};
                     return (1ULL << 63) |
@@ -914,6 +935,13 @@ uint64_t EmulationGl::createEmulatedEglFenceSync(EGLenum type, int destroyWhenSi
                     mEglDisplay, nativeSync, /*hasNativeFence=*/false,
                     /*destroyWhenSignaled=*/false);
                 if (sync) {
+#ifdef __ANDROID__
+                    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+                        tInfo && tInfo->currContext) {
+                        tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/false,
+                                                                   *outNativeFenceFd);
+                    }
+#endif
                     return (uint64_t)(uintptr_t)sync.release();
                 }
                 s_egl.eglDestroySyncKHR(mEglDisplay, nativeSync);
@@ -927,7 +955,36 @@ uint64_t EmulationGl::createEmulatedEglFenceSync(EGLenum type, int destroyWhenSi
         }
     }
     const bool hasNativeFence = type == EGL_SYNC_NATIVE_FENCE_ANDROID;
+#ifdef __ANDROID__
+    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+        tInfo && tInfo->currContext && tInfo->currContext->hasTrackedVideoSlots() &&
+        s_egl.eglDupNativeFenceFDANDROID) {
+        EGLSyncKHR nativeSync =
+            s_egl.eglCreateSyncKHR(mEglDisplay, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
+        if (nativeSync != EGL_NO_SYNC_KHR) {
+            s_gles2.glFlush();
+            const EGLint fenceFd = s_egl.eglDupNativeFenceFDANDROID(mEglDisplay, nativeSync);
+            if (fenceFd >= 0) {
+                tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/false,
+                                                           static_cast<int>(fenceFd));
+                close(fenceFd);
+                auto sync = EmulatedEglFenceSync::createFromExisting(
+                    mEglDisplay, nativeSync, hasNativeFence, destroyWhenSignaled);
+                if (sync) {
+                    return (uint64_t)(uintptr_t)sync.release();
+                }
+            }
+            s_egl.eglDestroySyncKHR(mEglDisplay, nativeSync);
+        }
+    }
+#endif
     auto sync = EmulatedEglFenceSync::create(mEglDisplay, hasNativeFence, destroyWhenSignaled);
+#ifdef __ANDROID__
+    if (RenderThreadInfoGl* const tInfo = RenderThreadInfoGl::get();
+        tInfo && tInfo->currContext) {
+        tInfo->currContext->flushTrackedVideoSlots(/*isFinish=*/false);
+    }
+#endif
     return sync ? (uint64_t)(uintptr_t)sync.release() : 0;
 }
 
@@ -1200,16 +1257,24 @@ bool EmulationGl::bindContext(HandleType contextHandle, HandleType drawSurfaceHa
         }
     }
 
+    RenderThreadInfoGl* const tinfo = RenderThreadInfoGl::get();
+    if (!tinfo) {
+        GFXSTREAM_FATAL("RenderThreadGl not available.");
+    }
+
+#ifdef __ANDROID__
+    if (tinfo->currContext &&
+        (tinfo->currContext.get() != ctx.get() || tinfo->currDrawSurf.get() != draw.get() ||
+         tinfo->currReadSurf.get() != read.get())) {
+        tinfo->currContext->flushTrackedVideoSlots(/*isFinish=*/false);
+    }
+#endif
+
     if (!s_egl.eglMakeCurrent(mEglDisplay, draw ? draw->getEGLSurface() : EGL_NO_SURFACE,
                               read ? read->getEGLSurface() : EGL_NO_SURFACE,
                               ctx ? ctx->getEGLContext() : EGL_NO_CONTEXT)) {
         GFXSTREAM_ERROR("eglMakeCurrent failed");
         return false;
-    }
-
-    RenderThreadInfoGl* const tinfo = RenderThreadInfoGl::get();
-    if (!tinfo) {
-        GFXSTREAM_FATAL("RenderThreadGl not available.");
     }
 
     EmulatedEglWindowSurfacePtr bindDraw, bindRead;
