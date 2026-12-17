@@ -52,12 +52,8 @@ const ObjectDataPtr& NameSpace::getObjectDataPtr(ObjectLocalName) {
     static const ObjectDataPtr kNull;
     return kNull;
 }
-ObjectDataMap::const_iterator NameSpace::objDataMapBegin() const {
-    return m_objectDataMap.begin();
-}
-ObjectDataMap::const_iterator NameSpace::objDataMapEnd() const {
-    return m_objectDataMap.end();
-}
+void NameSpace::forEachObjectData(
+        const std::function<void(ObjectLocalName, const ObjectDataPtr&)>&) const {}
 bool NameSpace::everBound(ObjectLocalName) const { return false; }
 void NameSpace::setBoundAtLeastOnce(ObjectLocalName) {}
 void RenderbufferData::makeTextureDirty() {}
@@ -192,11 +188,70 @@ void testPerShareGroupGuestSyncIsolation() {
     mgr.deleteShareGroup(&ctx2);
 }
 
+void testObjectDataMap64BitKeysAndRelease() {
+    struct TestObjectData final : public ObjectData {
+        explicit TestObjectData(ObjectDataType t) : ObjectData(t) {}
+        void onSave(gfxstream::Stream*, unsigned int) const override {}
+        void restore(ObjectLocalName, const getGlobalName_t&) override {}
+    };
+
+    ObjectDataMap map;
+    constexpr ObjectLocalName kLowKey = 7;
+    constexpr ObjectLocalName kHighKeyA = 0x100000001ULL;
+    constexpr ObjectLocalName kHighKeyB = 0x100000007ULL;
+
+    ObjectDataPtr objLow = std::make_shared<TestObjectData>(BUFFER_DATA);
+    ObjectDataPtr objHighA = std::make_shared<TestObjectData>(TEXTURE_DATA);
+    ObjectDataPtr objHighB = std::make_shared<TestObjectData>(TEXTURE_DATA);
+    std::weak_ptr<ObjectData> weakLow = objLow;
+    std::weak_ptr<ObjectData> weakHighA = objHighA;
+
+    map.add(kLowKey, objLow);
+    map.add(kHighKeyA, objHighA);
+    map.add(kHighKeyB, objHighB);
+    objLow.reset();
+    objHighA.reset();
+    objHighB.reset();
+
+    CHECK(map.countLive() == 3);
+    CHECK(map.get_const(kLowKey) != nullptr && (*map.get_const(kLowKey))->getDataType() == BUFFER_DATA);
+    CHECK(map.get_const(kHighKeyA) != nullptr && (*map.get_const(kHighKeyA))->getDataType() == TEXTURE_DATA);
+    CHECK(map.get_const(kHighKeyB) != nullptr && (*map.get_const(kHighKeyB))->getDataType() == TEXTURE_DATA);
+
+    std::vector<ObjectLocalName> visitedKeys;
+    map.forEachLiveKey_const([&](ObjectLocalName key, const ObjectDataPtr& val) {
+        CHECK(val != nullptr);
+        visitedKeys.push_back(key);
+    });
+    std::sort(visitedKeys.begin(), visitedKeys.end());
+    CHECK(visitedKeys.size() == 3);
+    CHECK(visitedKeys[0] == kLowKey);
+    CHECK(visitedKeys[1] == kHighKeyA);
+    CHECK(visitedKeys[2] == kHighKeyB);
+
+    // Clearing slot before remove() must drop shared_ptr refcount immediately
+    // (UnpackedComponentManager keeps backing vector elements allocated).
+    if (map.get_const(kLowKey)) {
+        map.get(kLowKey)->reset();
+    }
+    map.remove(kLowKey);
+    CHECK(weakLow.expired());
+    CHECK(map.countLive() == 2);
+
+    if (map.get_const(kHighKeyA)) {
+        map.get(kHighKeyA)->reset();
+    }
+    map.remove(kHighKeyA);
+    CHECK(weakHighA.expired());
+    CHECK(map.countLive() == 1);
+}
+
 }  // namespace
 
 int main() {
     testObjectNameManagerSingleEraseAndAttach();
     testDeferredRboDeleteQueue();
     testPerShareGroupGuestSyncIsolation();
+    testObjectDataMap64BitKeysAndRelease();
     return 0;
 }

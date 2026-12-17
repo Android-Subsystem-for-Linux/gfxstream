@@ -706,6 +706,25 @@ const GLESv2Dispatch* EmulationGl::getGles2Dispatch() {
     return &s_gles2;
 }
 
+static bool hasEglExtensionToken(const std::string& extensions, const char* target) {
+    const size_t targetLen = strlen(target);
+    size_t pos = 0;
+    while (pos < extensions.size()) {
+        while (pos < extensions.size() && extensions[pos] == ' ') {
+            ++pos;
+        }
+        size_t end = pos;
+        while (end < extensions.size() && extensions[end] != ' ') {
+            ++end;
+        }
+        if (end - pos == targetLen && extensions.compare(pos, targetLen, target) == 0) {
+            return true;
+        }
+        pos = end;
+    }
+    return false;
+}
+
 std::string EmulationGl::getEglString(EGLenum name) {
     const char* str = s_egl.eglQueryString(mEglDisplay, name);
     if (!str) {
@@ -716,7 +735,7 @@ std::string EmulationGl::getEglString(EGLenum name) {
     if (name == EGL_EXTENSIONS &&
         (mGlesDispatchMaxVersion >= GLES_DISPATCH_MAX_VERSION_3_0) &&
         mFeatures.GlesDynamicVersion.enabled() &&
-        eglStr.find("EGL_KHR_create_context") == std::string::npos) {
+        !hasEglExtensionToken(eglStr, "EGL_KHR_create_context")) {
         if (!eglStr.empty() && eglStr.back() != ' ') {
             eglStr += ' ';
         }
@@ -878,7 +897,7 @@ constexpr uint32_t kNoConfigContextIndex = UINT32_MAX;
 
 std::unique_ptr<EmulatedEglContext> EmulationGl::createEmulatedEglContextImpl(
     uint32_t emulatedEglConfigIndex, const EmulatedEglContext* sharedContext, GLESApi api,
-    HandleType handle) {
+    HandleType handle, bool noError) {
     if (!mEmulatedEglConfigs) {
         GFXSTREAM_ERROR("EmulatedEglConfigs unavailable.");
         return nullptr;
@@ -896,7 +915,7 @@ std::unique_ptr<EmulatedEglContext> EmulationGl::createEmulatedEglContextImpl(
     }
     EGLContext share = sharedContext ? sharedContext->getEGLContext() : EGL_NO_CONTEXT;
 
-    return EmulatedEglContext::create(mEglDisplay, config, share, handle, api);
+    return EmulatedEglContext::create(mEglDisplay, config, share, handle, api, noError);
 }
 
 std::unique_ptr<EmulatedEglContext> EmulationGl::loadEmulatedEglContext(
@@ -1038,7 +1057,8 @@ std::unique_ptr<EmulatedEglWindowSurface> EmulationGl::loadEmulatedEglWindowSurf
 }
 
 HandleType EmulationGl::createEmulatedEglContext(uint32_t emulatedConfigIndex,
-                                                 HandleType shareContextHandle, GLESApi api) {
+                                                 HandleType shareContextHandle, GLESApi api,
+                                                 bool noError) {
     gfxstream::base::AutoWriteLock contextLock(mContextStructureLock);
     HandleType handle = mGlobalState->genHandleLocked();
 
@@ -1052,8 +1072,8 @@ HandleType EmulationGl::createEmulatedEglContext(uint32_t emulatedConfigIndex,
         shareContext = shareContextIt->second;
     }
 
-    auto context =
-        createEmulatedEglContextImpl(emulatedConfigIndex, shareContext.get(), api, handle);
+    auto context = createEmulatedEglContextImpl(emulatedConfigIndex, shareContext.get(), api,
+                                                handle, noError);
     if (!context) {
         GFXSTREAM_ERROR("Failed to create EmulatedEglContext.");
         return 0;

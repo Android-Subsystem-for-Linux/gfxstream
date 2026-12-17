@@ -53,7 +53,8 @@ EglContext::EglContext(EglDisplay *dpy,
                        EGLint profileMask,
                        ObjectNameManager* mngr,
                        gfxstream::Stream* stream,
-                       EglOS::Context* shareNativeCtx) :
+                       EglOS::Context* shareNativeCtx,
+                       bool noError) :
         m_dpy(dpy),
         m_config(config),
         m_glesContext(glesCtx),
@@ -67,7 +68,8 @@ EglContext::EglContext(EglDisplay *dpy,
         // core and non-core contexts need to interact with each other.
         m_profileMask(isCoreProfile() ?
                       (profileMask | EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR) :
-                      profileMask)
+                      profileMask),
+        m_noError(noError)
 {
     // Set the GLES-side core profile flag,
     // and the global EGL flag.
@@ -75,6 +77,7 @@ EglContext::EglContext(EglDisplay *dpy,
         m_profileMask & EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR;
     setCoreProfile(usingCoreProfile);
     glesCtx->setCoreProfile(usingCoreProfile);
+    glesCtx->setNoError(m_noError);
 
     if (stream) {
         EGLint configId = EGLint(stream->getBe32());
@@ -104,12 +107,14 @@ EglContext::EglContext(EglDisplay *dpy,
         m_native = dpy->nativeType()->createContext(
                 m_profileMask,
                 nullptr,
-                nativeShareContext);
+                nativeShareContext,
+                m_noError);
     } else if (EglConfig* nativeCfg = resolveNativeConfig(dpy, m_config)) {
         m_native = dpy->nativeType()->createContext(
                 m_profileMask,
                 nativeCfg->nativeFormat(),
-                nativeShareContext);
+                nativeShareContext,
+                m_noError);
     }
 
     if (m_native) {

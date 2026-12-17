@@ -21,6 +21,7 @@
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
 #include <GLES3/gl32.h>
+#include <common/external_buffer_storage.h>
 #include <common/framebuffer_data.h>
 #include <common/gles_context.h>
 #include <common/gles_macros.h>
@@ -92,6 +93,7 @@ VAOState::VAOState(gfxstream::Stream* stream) {
     loadContainer(stream, bindingState);
     bufferBacked = stream->getByte();
     everBound = stream->getByte();
+    recomputeClientAttribMask();
 }
 
 void VAOState::onSave(gfxstream::Stream* stream) const {
@@ -368,22 +370,7 @@ GLuint GLEScontext::getVertexArrayObject() const {
 }
 
 bool GLEScontext::vertexAttributesBufferBacked() {
-    const auto& info = m_currVaoState.attribInfo_const();
-    for (uint32_t i = 0; i  < kMaxVertexAttributes; ++i) {
-        const auto& pointerInfo = info[i];
-        if (pointerInfo.isEnable()) {
-            const auto bufferBindingIndex = pointerInfo.getBindingIndex();
-            const auto& vaoBindings = m_currVaoState.bufferBindings();
-            if (bufferBindingIndex >= vaoBindings.size()) {
-                return false;
-            }
-            if (!vaoBindings[bufferBindingIndex].buffer) {
-                return false;
-            }
-        }
-    }
-
-    return true;
+    return m_currVaoState.vaoState_const().clientAttribMask == 0;
 }
 
 static EGLiface*      s_eglIface = nullptr;
@@ -767,19 +754,19 @@ void GLEScontext::postSave(gfxstream::Stream* stream) const {
     (void)stream;
     // We need to mark the textures dirty, for those that has been bound to
     // a potential render target.
-    for (ObjectDataMap::const_iterator it = m_fboNameSpace->objDataMapBegin();
-        it != m_fboNameSpace->objDataMapEnd();
-        it ++) {
-        FramebufferData* fbData = (FramebufferData*)it->second.get();
-        fbData->makeTextureDirty([this](NamedObjectType p_type,
-            ObjectLocalName p_localName) {
-                if (p_type == NamedObjectType::FRAMEBUFFER) {
-                    return this->getFBODataPtr(p_localName);
-                } else {
-                    return m_shareGroup->getObjectDataPtr(p_type, p_localName);
-                }
-            });
-    }
+    m_fboNameSpace->forEachObjectData(
+        [this](ObjectLocalName /*localName*/, const ObjectDataPtr& data) {
+            if (!data) return;
+            FramebufferData* fbData = (FramebufferData*)data.get();
+            fbData->makeTextureDirty([this](NamedObjectType p_type,
+                ObjectLocalName p_localName) {
+                    if (p_type == NamedObjectType::FRAMEBUFFER) {
+                        return this->getFBODataPtr(p_localName);
+                    } else {
+                        return m_shareGroup->getObjectDataPtr(p_type, p_localName);
+                    }
+                });
+        });
 }
 
 void GLEScontext::postLoadRestoreShareGroup() {
@@ -1332,6 +1319,7 @@ GLuint GLEScontext::bindBuffer(GLenum target,GLuint buffer) {
 void GLEScontext::bindIndexedBuffer(GLenum target, GLuint index, GLuint buffer,
         GLintptr offset, GLsizeiptr size, GLintptr stride, bool isBindBase) {
     VertexAttribBindingVector* bindings = nullptr;
+    bool isVaoBinding = false;
     switch (target) {
     case GL_UNIFORM_BUFFER:
         bindings = &m_indexedUniformBuffers;
@@ -1344,6 +1332,7 @@ void GLEScontext::bindIndexedBuffer(GLenum target, GLuint index, GLuint buffer,
         break;
     default:
         bindings = &m_currVaoState.bufferBindings();
+        isVaoBinding = true;
         break;
     }
     if (index >= bindings->size()) {
@@ -1355,6 +1344,16 @@ void GLEScontext::bindIndexedBuffer(GLenum target, GLuint index, GLuint buffer,
     bufferBinding.size = size;
     bufferBinding.stride = stride;
     bufferBinding.isBindBase = isBindBase;
+    if (isVaoBinding) {
+        VAOState& vao = m_currVaoState.vaoState();
+        const uint32_t limit = static_cast<uint32_t>(
+            std::min<size_t>(kMaxVertexAttributes, vao.vertexAttribInfo.size()));
+        for (uint32_t i = 0; i < limit; ++i) {
+            if (vao.vertexAttribInfo[i].getBindingIndex() == index) {
+                vao.updateClientAttribMaskBit(i);
+            }
+        }
+    }
 }
 
 void GLEScontext::bindIndexedBuffer(GLenum target, GLuint index, GLuint buffer) {
@@ -1414,6 +1413,7 @@ void GLEScontext::unbindBuffer(GLuint buffer) {
     sClearIndexedBufferBinding(buffer, m_indexedAtomicCounterBuffers);
     sClearIndexedBufferBinding(buffer, m_indexedShaderStorageBuffers);
     sClearIndexedBufferBinding(buffer, m_currVaoState.bufferBindings());
+    m_currVaoState.vaoState().recomputeClientAttribMask();
 }
 
 //checks if any buffer is binded to target
@@ -1502,13 +1502,15 @@ GLuint GLEScontext::getIndexedBuffer(GLenum target, GLuint index) {
 
 
 GLvoid* GLEScontext::getBindedBuffer(GLenum target) {
-    GLuint bufferName = getBuffer(target);
-    if(!bufferName) return NULL;
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    return vbo ? vbo->getData() : NULL;
+}
 
-    GLESbuffer* vbo = static_cast<GLESbuffer*>(
-            m_shareGroup
-                    ->getObjectData(NamedObjectType::VERTEXBUFFER, bufferName));
-    return vbo->getData();
+GLESbuffer* GLEScontext::getBoundBufferObject(GLenum target) {
+    GLuint bufferName = getBuffer(target);
+    if (!bufferName || !m_shareGroup) return nullptr;
+    return static_cast<GLESbuffer*>(
+            m_shareGroup->getObjectData(NamedObjectType::VERTEXBUFFER, bufferName));
 }
 
 void GLEScontext::getBufferSize(GLenum target,GLint* param) {
@@ -1525,29 +1527,41 @@ void GLEScontext::getBufferSizeById(GLuint bufferName, GLint* param) {
 }
 
 void GLEScontext::getBufferUsage(GLenum target,GLint* param) {
-    GLuint bufferName = getBuffer(target);
-    GLESbuffer* vbo = static_cast<GLESbuffer*>(
-            m_shareGroup
-                    ->getObjectData(NamedObjectType::VERTEXBUFFER, bufferName));
-    *param = vbo->getUsage();
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    *param = vbo ? static_cast<GLint>(vbo->getUsage()) : GL_STATIC_DRAW;
+}
+
+void GLEScontext::getBufferImmutableStorage(GLenum target, GLint* param) {
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    *param = (vbo && vbo->isImmutable()) ? GL_TRUE : GL_FALSE;
+}
+
+void GLEScontext::getBufferStorageFlags(GLenum target, GLint* param) {
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    *param = vbo ? static_cast<GLint>(vbo->getStorageFlags()) : 0;
 }
 
 bool GLEScontext::setBufferData(GLenum target,GLsizeiptr size,const GLvoid* data,GLenum usage) {
-    GLuint bufferName = getBuffer(target);
-    if(!bufferName) return false;
-    GLESbuffer* vbo = static_cast<GLESbuffer*>(
-            m_shareGroup
-                    ->getObjectData(NamedObjectType::VERTEXBUFFER, bufferName));
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    if (!vbo) return false;
     return vbo->setBuffer(size,usage,data);
 }
 
-bool GLEScontext::setBufferSubData(GLenum target,GLintptr offset,GLsizeiptr size,const GLvoid* data) {
+bool GLEScontext::setBufferStorage(GLenum target, GLsizeiptr size, const GLvoid* data, GLbitfield flags) {
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    if (!vbo) return false;
+    return vbo->setImmutableStorage(size, flags, data);
+}
 
-    GLuint bufferName = getBuffer(target);
-    if(!bufferName) return false;
-    GLESbuffer* vbo = static_cast<GLESbuffer*>(
-            m_shareGroup
-                    ->getObjectData(NamedObjectType::VERTEXBUFFER, bufferName));
+bool GLEScontext::setExternalBufferStorage(GLenum target, GLsizeiptr size, GLbitfield flags, void* ahb, uint64_t ahbBytes) {
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    if (!vbo) return false;
+    return vbo->setExternalImmutableStorage(size, flags, ahb, ahbBytes);
+}
+
+bool GLEScontext::setBufferSubData(GLenum target,GLintptr offset,GLsizeiptr size,const GLvoid* data) {
+    GLESbuffer* vbo = getBoundBufferObject(target);
+    if (!vbo) return false;
     return vbo->setSubBuffer(offset,size,data);
 }
 
@@ -1831,6 +1845,16 @@ const char* GLEScontext::getExtensionString(bool isGles1) {
         }
     }
     s_lock.unlock();
+    if (!isGles1 && m_noError) {
+        if (m_noErrorExtensionString.empty()) {
+            m_noErrorExtensionString = ret;
+            if (!m_noErrorExtensionString.empty() && m_noErrorExtensionString.back() != ' ') {
+                m_noErrorExtensionString += ' ';
+            }
+            m_noErrorExtensionString += "GL_KHR_no_error ";
+        }
+        ret = m_noErrorExtensionString.c_str();
+    }
     return ret;
 }
 
@@ -2173,6 +2197,14 @@ void GLEScontext::initCapsLocked(const GLubyte * extensionString, bool nativeTex
     if (strstr(cstring, "GL_EXT_disjoint_timer_query") != NULL &&
         s_glDispatch.glQueryCounterEXT != nullptr) {
         glSupport.ext_GL_EXT_disjoint_timer_query = true;
+    }
+
+    if ((&glSupport == &s_glSupportGles31 || &glSupport == &s_glSupportGles32) &&
+        strstr(cstring, "GL_EXT_buffer_storage") != NULL &&
+        s_glDispatch.glBufferStorageEXT != nullptr &&
+        s_glDispatch.glDispatchCompute != nullptr &&
+        gfxstream::host::gl::probeExternalBufferStorageSupport(cstring)) {
+        glSupport.ext_GL_EXT_buffer_storage = true;
     }
 
     // ASTC

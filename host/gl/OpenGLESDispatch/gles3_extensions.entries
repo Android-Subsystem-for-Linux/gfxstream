@@ -41,3 +41,6 @@ void glGetQueryObjectuivEXT(GLuint id, GLenum pname, GLuint *params);
 void glGetQueryObjecti64vEXT(GLuint id, GLenum pname, GLint64 *params);
 void glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64 *params);
 void glPolygonModeNV(GLenum face, GLenum mode);
+void glBufferStorageEXT(GLenum target, GLsizeiptr size, const void *data, GLbitfield flags);
+GLenum glBufferStorageExternalBlobAEMU(GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64 *outBlobId, GLuint64 *outAlignedSize);
+void glReleaseExternalBlobAEMU(GLuint64 blobId);

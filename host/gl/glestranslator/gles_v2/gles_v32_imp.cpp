@@ -790,3 +790,83 @@ GL_APICALL void GL_APIENTRY glPolygonModeNV(GLenum face, GLenum mode) {
     SET_ERROR_IF_DISPATCHER_NOT_SUPPORT(glPolygonModeNV);
     ctx->dispatcher().glPolygonModeNV(face, mode);
 }
+
+GL_APICALL void GL_APIENTRY glBufferStorageEXT(GLenum target, GLsizeiptr size, const void* data,
+                                               GLbitfield flags) {
+    GET_CTX_V2();
+    SET_ERROR_IF(!ctx->getCaps()->ext_GL_EXT_buffer_storage, GL_INVALID_OPERATION);
+    SET_ERROR_IF_DISPATCHER_NOT_SUPPORT(glBufferStorageEXT);
+    SET_ERROR_IF(!GLESv2Validate::bufferTarget(ctx, target), GL_INVALID_ENUM);
+    SET_ERROR_IF(!ctx->isBindedBuffer(target), GL_INVALID_OPERATION);
+    SET_ERROR_IF(size <= 0, GL_INVALID_VALUE);
+    SET_ERROR_IF(!gfxstream::host::gl::validateBufferStorageFlags(flags), GL_INVALID_VALUE);
+    GLESbuffer* vbo = ctx->getBoundBufferObject(target);
+    SET_ERROR_IF(vbo && vbo->isImmutable(), GL_INVALID_OPERATION);
+    ctx->setBufferStorage(target, size, data, flags);
+    ctx->dispatcher().glBufferStorageEXT(target, size, data, flags);
+}
+
+GL_APICALL GLenum GL_APIENTRY glBufferStorageExternalBlobAEMU(GLenum target, GLsizeiptr size,
+                                                              GLbitfield flags,
+                                                              GLuint64* outBlobId,
+                                                              GLuint64* outAlignedSize) {
+    if (outBlobId) *outBlobId = 0;
+    if (outAlignedSize) *outAlignedSize = 0;
+    GET_CTX_V2_RET(GL_INVALID_OPERATION);
+    if (!ctx->getCaps()->ext_GL_EXT_buffer_storage) {
+        return GL_INVALID_OPERATION;
+    }
+    if (!GLESv2Validate::bufferTarget(ctx, target)) {
+        return GL_INVALID_ENUM;
+    }
+    if (!ctx->isBindedBuffer(target)) {
+        return GL_INVALID_OPERATION;
+    }
+    if (size <= 0 || !gfxstream::host::gl::validateBufferStorageFlags(flags)) {
+        return GL_INVALID_VALUE;
+    }
+    GLESbuffer* vbo = ctx->getBoundBufferObject(target);
+    if (!vbo || vbo->isImmutable()) {
+        return GL_INVALID_OPERATION;
+    }
+
+    GLenum preErr = GL_NO_ERROR;
+    while ((preErr = ctx->dispatcher().glGetError()) != GL_NO_ERROR) {
+        if (!ctx->getGLerror()) {
+            ctx->setGLerror(preErr);
+        }
+    }
+
+    gfxstream::host::gl::ExternalBufferAllocation alloc = {};
+    const GLenum err = gfxstream::host::gl::allocateAndBindExternalBuffer(
+        target, size, flags, []() -> GLenum { return GLEScontext::dispatcher().glGetError(); },
+        &alloc);
+    if (err != GL_NO_ERROR) {
+        return err;
+    }
+
+    if (!ctx->setExternalBufferStorage(target, size, flags, alloc.ahb, alloc.alignedSize)) {
+        const uint32_t virtioCtxId = gfxstream::host::getCurrentVirtioGpuContextId();
+        if (virtioCtxId != 0) {
+            gfxstream::host::ExternalObjectManager::get()->releaseBlobDescriptorInfo(virtioCtxId,
+                                                                                     alloc.blobId);
+        }
+        gfxstream::host::gl::releaseExternalBufferAhb(alloc.ahb, alloc.alignedSize);
+        return GL_INVALID_OPERATION;
+    }
+
+    if (outBlobId) *outBlobId = alloc.blobId;
+    if (outAlignedSize) *outAlignedSize = alloc.alignedSize;
+    return GL_NO_ERROR;
+}
+
+GL_APICALL void GL_APIENTRY glReleaseExternalBlobAEMU(GLuint64 blobId) {
+    if (blobId == 0) {
+        return;
+    }
+    const uint32_t virtioCtxId = gfxstream::host::getCurrentVirtioGpuContextId();
+    if (virtioCtxId != 0) {
+        gfxstream::host::ExternalObjectManager::get()->releaseBlobDescriptorInfo(virtioCtxId,
+                                                                                 blobId);
+    }
+}

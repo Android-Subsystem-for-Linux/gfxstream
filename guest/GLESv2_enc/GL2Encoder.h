@@ -60,6 +60,7 @@ struct Extensions
     bool clipControlEXT = false;
     bool blendFuncExtendedEXT = false;
     bool disjointTimerQueryEXT = false;
+    bool bufferStorageEXT = false;
 };
 
 class GL2Encoder : public gl2_encoder_context_t {
@@ -71,6 +72,11 @@ public:
  void setHasAsyncUnmapBuffer(int version) { m_hasAsyncUnmapBuffer = version; }
  void setHasSyncBufferData(bool value) { m_hasSyncBufferData = value; }
  void setNoHostError(bool noHostError) { m_noHostError = noHostError; }
+ void setNoError(bool noError) { m_noError = noError; }
+ bool isNoError() const { return m_noError; }
+ void setExternalBlobMapper(gfxstream::guest::ExternalBlobMapper* mapper) {
+     m_externalBlobMapper = mapper;
+ }
  void setClientState(gfxstream::guest::GLClientState* state) { m_state = state; }
  void setVersion(int major, int minor, int deviceMajor, int deviceMinor) {
      m_currMajorVersion = major;
@@ -103,8 +109,24 @@ public:
     int minorVersion() const { return m_currMinorVersion; }
     void setExtensions(const char* exts,
                        const std::vector<std::string>& extArray) {
-        m_currExtensions = std::string(exts);
-        m_currExtensionsArray = extArray;
+        if (m_externalBlobMapper == nullptr) {
+            m_currExtensionsArray.clear();
+            m_currExtensionsArray.reserve(extArray.size());
+            m_currExtensions.clear();
+            for (const auto& token : extArray) {
+                if (token == "GL_EXT_buffer_storage") {
+                    continue;
+                }
+                m_currExtensionsArray.push_back(token);
+                if (!m_currExtensions.empty()) {
+                    m_currExtensions.push_back(' ');
+                }
+                m_currExtensions += token;
+            }
+        } else {
+            m_currExtensions = std::string(exts);
+            m_currExtensionsArray = extArray;
+        }
         m_state->setExtensions(m_currExtensions);
 
         m_extensions.textureBufferEXT = hasExtension("GL_EXT_texture_buffer");
@@ -128,6 +150,8 @@ public:
         m_extensions.clipControlEXT = hasExtension("GL_EXT_clip_control");
         m_extensions.blendFuncExtendedEXT = hasExtension("GL_EXT_blend_func_extended");
         m_extensions.disjointTimerQueryEXT = hasExtension("GL_EXT_disjoint_timer_query");
+        m_extensions.bufferStorageEXT =
+            (m_externalBlobMapper != nullptr) && hasExtension("GL_EXT_buffer_storage");
     }
     bool hasExtension(const char* ext) const {
         return m_currExtensions.find(ext) != std::string::npos;
@@ -174,6 +198,8 @@ public:
     bool    m_hasSyncBufferData;
     bool    m_initialized;
     bool    m_noHostError;
+    bool    m_noError;
+    gfxstream::guest::ExternalBlobMapper* m_externalBlobMapper;
     gfxstream::guest::GLClientState *m_state;
     gfxstream::guest::GLSharedGroupPtr m_shared;
     GLenum  m_error;
@@ -1043,6 +1069,8 @@ public:
     static void s_glGetSamplerParameterIiv(void* self, GLuint sampler, GLenum pname, GLint* params);
     static void s_glGetSamplerParameterIuiv(void* self, GLuint sampler, GLenum pname, GLuint* params);
     static void s_glQueryCounterEXT(void* self, GLuint id, GLenum target);
+    glBufferStorageEXT_client_proc_t m_glBufferStorageEXT_enc;
+    static void s_glBufferStorageEXT(void* self, GLenum target, GLsizeiptr size, const GLvoid* data, GLbitfield flags);
 
 #define LIST_REMAINING_FUNCTIONS_FOR_VALIDATION(f) \
     f(glBindAttribLocation) \

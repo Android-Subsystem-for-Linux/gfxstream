@@ -37,6 +37,7 @@
 #include "angle_shader_parser.h"
 #include "gles_v2_context.h"
 #include "gles_v2_validate.h"
+#include "common/external_buffer_storage.h"
 #include "common/framebuffer_data.h"
 #include "common/gl_utils.h"
 #include "common/saveable_texture.h"
@@ -47,6 +48,7 @@
 #include "sampler_data.h"
 #include "shader_parser.h"
 #include "transform_feedback_data.h"
+#include "gfxstream/host/external_object_manager.h"
 #include "gfxstream/system/System.h"
 #include "gfxstream/common/logging.h"
 
@@ -285,6 +287,9 @@ GL_APICALL void GL_APIENTRY glGetQueryObjectuivEXT(GLuint id, GLenum pname, GLui
 GL_APICALL void GL_APIENTRY glGetQueryObjecti64vEXT(GLuint id, GLenum pname, GLint64* params);
 GL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64* params);
 GL_APICALL void GL_APIENTRY glPolygonModeNV(GLenum face, GLenum mode);
+GL_APICALL void GL_APIENTRY glBufferStorageEXT(GLenum target, GLsizeiptr size, const void* data, GLbitfield flags);
+GL_APICALL GLenum GL_APIENTRY glBufferStorageExternalBlobAEMU(GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64* outBlobId, GLuint64* outAlignedSize);
+GL_APICALL void GL_APIENTRY glReleaseExternalBlobAEMU(GLuint64 blobId);
 
 
 } // namespace gles2
@@ -467,6 +472,9 @@ static __translatorMustCastToProperFunctionPointerType getProcAddressGles2(const
         (*s_gles2Extensions)["glGetQueryObjecti64vEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetQueryObjecti64vEXT);
         (*s_gles2Extensions)["glGetQueryObjectui64vEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetQueryObjectui64vEXT);
         (*s_gles2Extensions)["glPolygonModeNV"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glPolygonModeNV);
+        (*s_gles2Extensions)["glBufferStorageEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBufferStorageEXT);
+        (*s_gles2Extensions)["glBufferStorageExternalBlobAEMU"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBufferStorageExternalBlobAEMU);
+        (*s_gles2Extensions)["glReleaseExternalBlobAEMU"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glReleaseExternalBlobAEMU);
     }
     __translatorMustCastToProperFunctionPointerType ret=NULL;
     ProcTableMap::iterator val = s_gles2Extensions->find(procName);
@@ -857,8 +865,9 @@ GL_APICALL void  GL_APIENTRY glBindTexture(GLenum target, GLuint texture){
     ObjectLocalName localTexName = ctx->getTextureLocalName(target,texture);
     GLuint globalTextureName = localTexName;
     if (ctx->shareGroup().get()) {
-        globalTextureName = ctx->shareGroup()->getGlobalName(
-                NamedObjectType::TEXTURE, localTexName);
+        ObjectData* rawTexData = nullptr;
+        globalTextureName = ctx->shareGroup()->getGlobalNameAndObjectData(
+                NamedObjectType::TEXTURE, localTexName, &rawTexData);
         //if texture wasn't generated before,generate one
         if(!globalTextureName){
             ctx->shareGroup()->genName(NamedObjectType::TEXTURE, localTexName);
@@ -866,7 +875,8 @@ GL_APICALL void  GL_APIENTRY glBindTexture(GLenum target, GLuint texture){
                     NamedObjectType::TEXTURE, localTexName);
         }
 
-        TextureData* texData = getTextureData(localTexName);
+        TextureData* texData = rawTexData ? static_cast<TextureData*>(rawTexData)
+                                          : getTextureData(localTexName);
         if (texData->target==0) {
             texData->setTarget(target);
         }
@@ -938,6 +948,8 @@ GL_APICALL void  GL_APIENTRY glBufferData(GLenum target, GLsizeiptr size, const 
     SET_ERROR_IF(!GLESv2Validate::bufferTarget(ctx, target), GL_INVALID_ENUM);
     SET_ERROR_IF(!ctx->isBindedBuffer(target),GL_INVALID_OPERATION);
     SET_ERROR_IF(!GLESv2Validate::bufferUsage(ctx, usage), GL_INVALID_ENUM);
+    GLESbuffer* vbo = ctx->getBoundBufferObject(target);
+    SET_ERROR_IF(vbo && vbo->isImmutable(), GL_INVALID_OPERATION);
     ctx->setBufferData(target,size,data,usage);
     ctx->dispatcher().glBufferData(target, size, data, usage);
 }
@@ -946,6 +958,9 @@ GL_APICALL void  GL_APIENTRY glBufferSubData(GLenum target, GLintptr offset, GLs
     GET_CTX();
     SET_ERROR_IF(!GLESv2Validate::bufferTarget(ctx, target), GL_INVALID_ENUM);
     SET_ERROR_IF(!ctx->isBindedBuffer(target),GL_INVALID_OPERATION);
+    GLESbuffer* vbo = ctx->getBoundBufferObject(target);
+    SET_ERROR_IF(vbo && vbo->isImmutable() && !(vbo->getStorageFlags() & GL_DYNAMIC_STORAGE_BIT_EXT),
+                 GL_INVALID_OPERATION);
     SET_ERROR_IF(!ctx->setBufferSubData(target,offset,size,data),GL_INVALID_VALUE);
     ctx->dispatcher().glBufferSubData(target, offset, size, data);
 }
@@ -2483,6 +2498,24 @@ static void s_glStateQueryTv(bool es2, GLenum pname, T* params, GLStateQueryFunc
     case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
         getter(pname,params);
         break;
+#ifndef GL_CONTEXT_FLAGS
+#define GL_CONTEXT_FLAGS 0x821E
+#endif
+#ifndef GL_CONTEXT_FLAG_NO_ERROR_BIT_KHR
+#define GL_CONTEXT_FLAG_NO_ERROR_BIT_KHR 0x00000008
+#endif
+    case GL_CONTEXT_FLAGS: {
+        T val = 0;
+        getter(pname, &val);
+        GLint flags = static_cast<GLint>(val);
+        if (ctx->isNoError()) {
+            flags |= GL_CONTEXT_FLAG_NO_ERROR_BIT_KHR;
+        } else {
+            flags &= ~GL_CONTEXT_FLAG_NO_ERROR_BIT_KHR;
+        }
+        *params = static_cast<T>(flags);
+        break;
+    }
     case GL_STENCIL_BACK_VALUE_MASK:
     case GL_STENCIL_BACK_WRITEMASK:
     case GL_STENCIL_VALUE_MASK:
@@ -2597,6 +2630,10 @@ GL_APICALL void  GL_APIENTRY glGetBooleanv(GLenum pname, GLboolean* params){
 
     GLint i = 0;
     switch (pname) {
+    case GL_CONTEXT_FLAGS:
+        s_glStateQueryTv<GLint>(true, pname, &i, s_glGetIntegerv_wrapper);
+        TO_GLBOOL(params, i);
+        break;
     case GL_CURRENT_PROGRAM:
         if (ctx->shareGroup().get()) {
             s_glGetIntegerv_wrapper(pname,&i);
@@ -2748,6 +2785,12 @@ GL_APICALL void  GL_APIENTRY glGetBufferParameteriv(GLenum target, GLenum pname,
         break;
     case GL_BUFFER_USAGE:
         ctx->getBufferUsage(target,params);
+        break;
+    case GL_BUFFER_IMMUTABLE_STORAGE_EXT:
+        ctx->getBufferImmutableStorage(target, params);
+        break;
+    case GL_BUFFER_STORAGE_FLAGS_EXT:
+        ctx->getBufferStorageFlags(target, params);
         break;
     }
 }
@@ -4663,16 +4706,11 @@ GL_APICALL void  GL_APIENTRY glUniformMatrix4fv(GLint location, GLsizei count, G
     ctx->dispatcher().glUniformMatrix4fv(hostLoc,count,transpose,value);
 }
 
-static void s_unUseCurrentProgram() {
-    GET_CTX();
-    GLint localCurrentProgram = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &localCurrentProgram);
-    if (!localCurrentProgram) return;
+static void s_unUseCurrentProgram(GLESv2Context* ctx) {
+    const GLuint localCurrentProgram = ctx->getCurrentProgram();
+    ProgramData* programData = ctx->getUseProgram();
+    if (!localCurrentProgram || !programData) return;
 
-    auto objData = ctx->shareGroup()->getObjectData(
-            NamedObjectType::SHADER_OR_PROGRAM, localCurrentProgram);
-    SET_ERROR_IF(objData->getDataType()!=PROGRAM_DATA,GL_INVALID_OPERATION);
-    ProgramData* programData = (ProgramData*)objData;
     programData->setInUse(false);
     if (programData->getDeleteStatus()) {
         s_detachShader(ctx, localCurrentProgram,
@@ -4681,22 +4719,29 @@ static void s_unUseCurrentProgram() {
                 programData->getAttachedFragmentShader());
         s_detachShader(ctx, localCurrentProgram,
                 programData->getAttachedComputeShader());
-        ctx->shareGroup()->deleteName(NamedObjectType::SHADER_OR_PROGRAM,
-                                      localCurrentProgram);
+        if (ctx->shareGroup()->getObjectData(
+                NamedObjectType::SHADER_OR_PROGRAM, localCurrentProgram) == programData) {
+            ctx->shareGroup()->deleteName(NamedObjectType::SHADER_OR_PROGRAM,
+                                          localCurrentProgram);
+        }
     }
 }
 
 GL_APICALL void  GL_APIENTRY glUseProgram(GLuint program){
     GET_CTX_V2();
     if(ctx->shareGroup().get()) {
-        const GLuint globalProgramName = ctx->shareGroup()->getGlobalName(
-                NamedObjectType::SHADER_OR_PROGRAM, program);
-        SET_ERROR_IF(program!=0 && globalProgramName==0,GL_INVALID_VALUE);
-        auto objData = ctx->shareGroup()->getObjectDataPtr(
-                NamedObjectType::SHADER_OR_PROGRAM, program);
-        SET_ERROR_IF(objData && (objData->getDataType()!=PROGRAM_DATA),GL_INVALID_OPERATION);
+        GLuint globalProgramName = 0;
+        ObjectDataPtr objData;
+        if (program != 0) {
+            globalProgramName = ctx->shareGroup()->getGlobalNameAndObjectDataPtr(
+                    NamedObjectType::SHADER_OR_PROGRAM, program, &objData);
+            SET_ERROR_IF(globalProgramName==0,GL_INVALID_VALUE);
+            SET_ERROR_IF(objData && (objData->getDataType()!=PROGRAM_DATA),GL_INVALID_OPERATION);
+        }
 
-        s_unUseCurrentProgram();
+        if (program != ctx->getCurrentProgram()) {
+            s_unUseCurrentProgram(ctx);
+        }
 
         ProgramData* programData = (ProgramData*)objData.get();
         if (programData) programData->setInUse(true);
