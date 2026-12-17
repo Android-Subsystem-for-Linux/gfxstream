@@ -34,6 +34,7 @@
   X(void, eglWaitImageFenceANDROID, (EGLDisplay display, void* fence)) \
   X(EGLBoolean, eglQueryVulkanInteropSupportANDROID, ()) \
   X(EGLBoolean, eglGetSyncAttribKHR, (EGLDisplay display, EGLSync sync, EGLint attribute, EGLint * value)) \
+  X(EGLint, eglDupNativeFenceFDANDROID, (EGLDisplay display, EGLSyncKHR sync)) \
   X(EGLDisplay, eglGetNativeDisplayANDROID, (EGLDisplay display)) \
   X(EGLContext, eglGetNativeContextANDROID, (EGLDisplay display, EGLContext context)) \
   X(EGLImage, eglGetNativeImageANDROID, (EGLDisplay display, EGLImage image)) \

@@ -433,6 +433,7 @@ intptr_t RenderThread::main() {
 
     std::shared_ptr<const ProcessResources> processResources;
     if (mContextId && mContextId != INVALID_CONTEXT_ID) {
+        tInfo->m_virtioGpuCtxId = mContextId;
         tInfo->setPuid(mContextId);
         processResources = FrameBuffer::getFB()->getProcessResources(mContextId);
         tInfo->setProcessResources(processResources);

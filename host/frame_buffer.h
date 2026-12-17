@@ -511,7 +511,8 @@ class FrameBuffer : public gfxstream::base::EventNotificationSupport<FrameBuffer
     std::vector<HandleType> destroyEmulatedEglWindowSurfaceLocked(HandleType p_surface);
 
     void createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled,
-                                    uint64_t* outSync = nullptr, uint64_t* outSyncThread = nullptr);
+                                    uint64_t* outSync = nullptr, uint64_t* outSyncThread = nullptr,
+                                    bool allowNativeFenceExport = false);
 
     // Call this function when a render thread terminates to destroy all
     // resources it created. Necessary to avoid leaking host resources

@@ -15,9 +15,13 @@
 #include "emulation_gl.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <optional>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 #include "OpenGLESDispatch/DispatchTables.h"
 #include "OpenGLESDispatch/EGLDispatch.h"
@@ -886,7 +890,42 @@ std::unique_ptr<EmulatedEglContext> EmulationGl::loadEmulatedEglContext(
     return EmulatedEglContext::onLoad(stream, mEglDisplay);
 }
 
-uint64_t EmulationGl::createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled) {
+uint64_t EmulationGl::createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled,
+                                                 bool allowNativeFenceExport,
+                                                 int* outNativeFenceFd) {
+    if (outNativeFenceFd) {
+        *outNativeFenceFd = -1;
+    }
+    if (allowNativeFenceExport && outNativeFenceFd && s_egl.eglDupNativeFenceFDANDROID) {
+        EGLSyncKHR nativeSync =
+            s_egl.eglCreateSyncKHR(mEglDisplay, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
+        if (nativeSync != EGL_NO_SYNC_KHR) {
+            s_gles2.glFlush();
+            const EGLint fenceFd = s_egl.eglDupNativeFenceFDANDROID(mEglDisplay, nativeSync);
+            if (fenceFd >= 0) {
+                *outNativeFenceFd = static_cast<int>(fenceFd);
+                if (destroyWhenSignaled) {
+                    s_egl.eglDestroySyncKHR(mEglDisplay, nativeSync);
+                    static std::atomic<uint64_t> sNextExportOnlySyncId{1};
+                    return (1ULL << 63) |
+                           sNextExportOnlySyncId.fetch_add(1, std::memory_order_relaxed);
+                }
+                auto sync = EmulatedEglFenceSync::createFromExisting(
+                    mEglDisplay, nativeSync, /*hasNativeFence=*/false,
+                    /*destroyWhenSignaled=*/false);
+                if (sync) {
+                    return (uint64_t)(uintptr_t)sync.release();
+                }
+                s_egl.eglDestroySyncKHR(mEglDisplay, nativeSync);
+#ifndef _WIN32
+                close(fenceFd);
+#endif
+                *outNativeFenceFd = -1;
+            } else {
+                s_egl.eglDestroySyncKHR(mEglDisplay, nativeSync);
+            }
+        }
+    }
     const bool hasNativeFence = type == EGL_SYNC_NATIVE_FENCE_ANDROID;
     auto sync = EmulatedEglFenceSync::create(mEglDisplay, hasNativeFence, destroyWhenSignaled);
     return sync ? (uint64_t)(uintptr_t)sync.release() : 0;

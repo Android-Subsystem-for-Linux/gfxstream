@@ -54,7 +54,11 @@
 #include "gfxstream/common/logging.h"
 #include "gfxstream/containers/Lookup.h"
 #include "gfxstream/host/display_operations.h"
+#include "gfxstream/host/external_object_manager.h"
 #include "gfxstream/host/global_state.h"
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include "gfxstream/host/guest_operations.h"
 #include "gfxstream/host/hwc2.h"
 #include "gfxstream/host/native_sub_window.h"
@@ -715,7 +719,8 @@ class FrameBuffer::Impl : public gfxstream::base::EventNotificationSupport<Frame
     std::vector<HandleType> destroyEmulatedEglWindowSurfaceLocked(HandleType p_surface);
 
     void createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled,
-                                    uint64_t* outSync = nullptr, uint64_t* outSyncThread = nullptr);
+                                    uint64_t* outSync = nullptr, uint64_t* outSyncThread = nullptr,
+                                    bool allowNativeFenceExport = false);
 
     // Call this function when a render thread terminates to destroy all
     // resources it created. Necessary to avoid leaking host resources
@@ -4917,7 +4922,8 @@ std::vector<HandleType> FrameBuffer::Impl::destroyEmulatedEglWindowSurfaceLocked
 }
 
 void FrameBuffer::Impl::createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled,
-                                                   uint64_t* outSync, uint64_t* outSyncThread) {
+                                                   uint64_t* outSync, uint64_t* outSyncThread,
+                                                   bool allowNativeFenceExport) {
     if (outSync) {
         *outSync = 0;
     }
@@ -4939,7 +4945,26 @@ void FrameBuffer::Impl::createEmulatedEglFenceSync(EGLenum type, int destroyWhen
                 bindContext(syncContext, syncSurface, syncSurface);
                 // This context is then cleaned up when the render thread exits.
             }
-            *outSync = m_emulationGl->createEmulatedEglFenceSync(type, destroyWhenSignaled);
+            RenderThreadInfo* const rtInfo = RenderThreadInfo::get();
+            const uint32_t ctxId = rtInfo ? rtInfo->m_virtioGpuCtxId : 0;
+            int nativeFenceFd = -1;
+            const bool wantExport = allowNativeFenceExport && ctxId != 0 && outSyncThread != nullptr;
+            *outSync = m_emulationGl->createEmulatedEglFenceSync(type, destroyWhenSignaled,
+                                                                 wantExport, &nativeFenceFd);
+#ifndef _WIN32
+            if (nativeFenceFd >= 0) {
+                if (*outSync != 0) {
+                    ExternalObjectManager::get()->addSyncDescriptorInfo(
+                        ctxId, *outSync, ManagedDescriptor(nativeFenceFd),
+                        STREAM_HANDLE_TYPE_SIGNAL_SYNC_FD);
+                    // Non-pointer marker signaling virtio-gpu guest to acquire this
+                    // kernel sync_file FD via GFXSTREAM_ACQUIRE_SYNC + kShareableOut.
+                    *outSyncThread = 1ULL;
+                } else {
+                    close(nativeFenceFd);
+                }
+            }
+#endif
         }
     } else if (m_emulationVk) {
         // No-op: compose operations using this callback will be waited on the futures
@@ -5777,8 +5802,10 @@ std::vector<HandleType> FrameBuffer::destroyEmulatedEglWindowSurfaceLocked(Handl
 }
 
 void FrameBuffer::createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled,
-                                             uint64_t* outSync, uint64_t* outSyncThread) {
-    mImpl->createEmulatedEglFenceSync(type, destroyWhenSignaled, outSync, outSyncThread);
+                                             uint64_t* outSync, uint64_t* outSyncThread,
+                                             bool allowNativeFenceExport) {
+    mImpl->createEmulatedEglFenceSync(type, destroyWhenSignaled, outSync, outSyncThread,
+                                      allowNativeFenceExport);
 }
 
 void FrameBuffer::drainGlRenderThreadResources() { mImpl->drainGlRenderThreadResources(); }

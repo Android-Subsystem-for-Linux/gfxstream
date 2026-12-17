@@ -121,6 +121,12 @@ public:
         return nativeType()->getSyncAttribKHR(dpy, sync, attribute, value);
     }
 
+    EGLint dupNativeFenceFDANDROID(
+            EGLDisplay dpy,
+            EGLSyncKHR sync) {
+        return nativeType()->dupNativeFenceFDANDROID(dpy, sync);
+    }
+
     EGLDisplay getHostDriverDisplay() {
         return nativeType()->getNative();
     }

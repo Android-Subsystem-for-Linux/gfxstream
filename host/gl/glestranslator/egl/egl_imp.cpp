@@ -127,6 +127,7 @@ EGLAPI void* EGLAPIENTRY eglSetImageFenceANDROID(EGLDisplay display, EGLImageKHR
 EGLAPI void EGLAPIENTRY eglWaitImageFenceANDROID(EGLDisplay display, void* fence);
 EGLAPI EGLBoolean EGLAPIENTRY eglQueryVulkanInteropSupportANDROID(void);
 EGLAPI EGLBoolean EGLAPIENTRY eglGetSyncAttribKHR(EGLDisplay display, EGLSyncKHR sync, EGLint attribute, EGLint *value);
+EGLAPI EGLint EGLAPIENTRY eglDupNativeFenceFDANDROID(EGLDisplay display, EGLSyncKHR sync);
 EGLAPI EGLBoolean EGLAPIENTRY eglSetNativeTextureDecompressionEnabledANDROID(EGLDisplay display, EGLBoolean enabled);
 EGLAPI EGLBoolean EGLAPIENTRY eglSetProgramBinaryLinkStatusEnabledANDROID(EGLDisplay display, EGLBoolean enabled);
 
@@ -188,6 +189,8 @@ static const ExtensionDescriptor s_eglExtensions[] = {
                 (__eglMustCastToProperFunctionPointerType)eglQueryVulkanInteropSupportANDROID },
         {"eglGetSyncAttribKHR",
                 (__eglMustCastToProperFunctionPointerType)eglGetSyncAttribKHR },
+        {"eglDupNativeFenceFDANDROID",
+                (__eglMustCastToProperFunctionPointerType)eglDupNativeFenceFDANDROID },
         {"eglSetNativeTextureDecompressionEnabledANDROID",
                 (__eglMustCastToProperFunctionPointerType)eglSetNativeTextureDecompressionEnabledANDROID },
         {"eglSetProgramBinaryLinkStatusEnabledANDROID",
@@ -1773,6 +1776,19 @@ EGLAPI EGLBoolean EGLAPIENTRY eglGetSyncAttribKHR(
     }
 
     return EGL_TRUE;
+}
+
+EGLAPI EGLint EGLAPIENTRY eglDupNativeFenceFDANDROID(EGLDisplay display, EGLSyncKHR sync) {
+    VALIDATE_DISPLAY_RETURN(display, EGL_NO_NATIVE_FENCE_FD_ANDROID);
+    if (dpy->supportsIsolatedShareGroups()) {
+        EGLint fd = dpy->dupNativeFenceFDANDROID(dpy->getHostDriverDisplay(), sync);
+        if (fd < 0) {
+            EGLint err = dpy->getNativeError();
+            RETURN_ERROR(EGL_NO_NATIVE_FENCE_FD_ANDROID, err != EGL_SUCCESS ? err : EGL_BAD_PARAMETER);
+        }
+        return fd;
+    }
+    RETURN_ERROR(EGL_NO_NATIVE_FENCE_FD_ANDROID, EGL_BAD_DISPLAY);
 }
 
 EGLAPI EGLint EGLAPIENTRY eglGetMaxGLESVersion(EGLDisplay display) {

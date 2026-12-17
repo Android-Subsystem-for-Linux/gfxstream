@@ -43,6 +43,9 @@ int VirtioGpuContext::Destroy(const address_space_device_control_ops& asgOps) {
         asgOps.destroy_handle(handle);
     }
 
+    ExternalObjectManager::get()->removeSyncDescriptorsForContext(mId);
+    mLatestSync.reset();
+
     mRenderer->cleanupProcGLObjects(mId);
 
     return 0;
