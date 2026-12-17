@@ -112,6 +112,22 @@ std::unique_ptr<EmulatedEglFenceSync> EmulatedEglFenceSync::create(
                                  destroyWhenSignaled));
 }
 
+// static
+std::unique_ptr<EmulatedEglFenceSync> EmulatedEglFenceSync::createFromExisting(
+        EGLDisplay display,
+        EGLSyncKHR sync,
+        bool hasNativeFence,
+        bool destroyWhenSignaled) {
+    if (sync == EGL_NO_SYNC_KHR) {
+        return nullptr;
+    }
+    return std::unique_ptr<EmulatedEglFenceSync>(
+        new EmulatedEglFenceSync(display,
+                                 sync,
+                                 hasNativeFence,
+                                 destroyWhenSignaled));
+}
+
 EmulatedEglFenceSync::EmulatedEglFenceSync(EGLDisplay display,
                                            EGLSyncKHR sync,
                                            bool hasNativeFence,

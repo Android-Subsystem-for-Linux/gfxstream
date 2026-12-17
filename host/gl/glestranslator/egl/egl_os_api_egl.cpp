@@ -154,6 +154,7 @@ static const char* kGLES2LibName = "libGLESv2.dylib";
     X(EGLint, eglWaitSyncKHR, (EGLDisplay dpy, EGLSyncKHR sync, EGLint flags)) \
     X(EGLBoolean, eglGetSyncAttribKHR, (EGLDisplay dpy, EGLSyncKHR sync,       \
       EGLint attribute, EGLint *value))                                        \
+    X(EGLint, eglDupNativeFenceFDANDROID, (EGLDisplay dpy, EGLSyncKHR sync))   \
     X(EGLImage, eglCreateImage, (EGLDisplay dpy,                               \
       EGLContext ctx, EGLenum target, EGLClientBuffer buffer,                  \
       const EGLAttrib *attrib_list))                                           \
@@ -388,6 +389,9 @@ public:
             EGLSyncKHR sync,
             EGLint attribute,
             EGLint* value) override;
+    EGLint dupNativeFenceFDANDROID(
+            EGLDisplay dpy,
+            EGLSyncKHR sync) override;
     virtual EGLDisplay getNative();
     void queryConfigs(int renderableType,
                       AddConfigCallback* addConfigFunc,
@@ -709,6 +713,17 @@ EGLBoolean EglOsEglDisplay::getSyncAttribKHR(
         return mDispatcher.eglGetSyncAttribKHR(dpy, sync, attribute, value);
     }
     return EGL_FALSE;
+}
+
+EGLint EglOsEglDisplay::dupNativeFenceFDANDROID(
+        EGLDisplay dpy,
+        EGLSyncKHR sync) {
+    mDispatcher.ensureThreadInitialized();
+    if (mDispatcher.eglDupNativeFenceFDANDROID &&
+        HasExtension(mClientExts.c_str(), "EGL_ANDROID_native_fence_sync")) {
+        return mDispatcher.eglDupNativeFenceFDANDROID(dpy, sync);
+    }
+    return EGL_NO_NATIVE_FENCE_FD_ANDROID;
 }
 
 EGLDisplay EglOsEglDisplay::getNative() {

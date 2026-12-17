@@ -1136,15 +1136,34 @@ static void rcCreateSyncKHR(EGLenum type,
 
     FrameBuffer* fb = FrameBuffer::getFB();
 
+    bool hasInputFenceFd = false;
+    if (type == EGL_SYNC_NATIVE_FENCE_ANDROID && attribs && num_attribs >= 2 * sizeof(EGLint)) {
+        const uint32_t count = num_attribs / sizeof(EGLint);
+        for (uint32_t i = 0; i + 1 < count; i += 2) {
+            if (attribs[i] == EGL_SYNC_NATIVE_FENCE_FD_ANDROID &&
+                attribs[i + 1] != EGL_NO_NATIVE_FENCE_FD_ANDROID) {
+                hasInputFenceFd = true;
+                break;
+            }
+        }
+    }
+    const bool allowNativeFenceExport =
+        !hasInputFenceFd &&
+        (type == EGL_SYNC_NATIVE_FENCE_ANDROID || type == EGL_SYNC_FENCE_KHR);
+
     fb->createEmulatedEglFenceSync(type,
                                    destroyWhenSignaled,
                                    outSync,
-                                   outSyncThread);
+                                   outSyncThread,
+                                   allowNativeFenceExport);
 
     RenderThreadInfo* tInfo = RenderThreadInfo::get();
-    if (fb->hasEmulationGl() && tInfo && outSync && shouldEnableVsyncGatedSyncFences(fb->getFeatures())) {
-        auto fenceSync = reinterpret_cast<EmulatedEglFenceSync*>(outSync);
-        fenceSync->setIsCompositionFence(tInfo->m_isCompositionThread);
+    if (fb->hasEmulationGl() && tInfo && outSync && !destroyWhenSignaled &&
+        shouldEnableVsyncGatedSyncFences(fb->getFeatures())) {
+        auto fenceSync = EmulatedEglFenceSync::getFromHandle(*outSync);
+        if (fenceSync) {
+            fenceSync->setIsCompositionFence(tInfo->m_isCompositionThread);
+        }
     }
 }
 

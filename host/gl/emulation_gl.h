@@ -150,7 +150,9 @@ class EmulationGl {
     EmulatedEglContextPtr getContext(HandleType contextHandle);
     EmulatedEglWindowSurfacePtr getWindowSurface(HandleType surfaceHandle);
 
-    uint64_t createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled);
+    uint64_t createEmulatedEglFenceSync(EGLenum type, int destroyWhenSignaled,
+                                        bool allowNativeFenceExport = false,
+                                        int* outNativeFenceFd = nullptr);
 
     HandleType createEmulatedEglImage(HandleType contextHandle, EGLenum target,
                                       EGLClientBuffer buffer);
