@@ -21,6 +21,7 @@
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "gfxstream/host/handle.h"
 #include "gfxstream/host/GLDecoderContextData.h"
@@ -30,6 +31,10 @@
 namespace gfxstream {
 namespace host {
 namespace gl {
+
+#ifdef __ANDROID__
+struct PooledRgbaSlot;
+#endif
 
 // A class used to model a guest EGLContext. This simply wraps a host
 // EGLContext, associated with an GLDecoderContextData instance that is
@@ -62,6 +67,12 @@ class EmulatedEglContext {
 
    HandleType getHndl() const { return mHndl; }
 
+#ifdef __ANDROID__
+   void trackPooledVideoSlot(std::shared_ptr<PooledRgbaSlot> slot);
+   void flushTrackedVideoSlots(bool isFinish, int existingNativeFenceFd = -1);
+   bool hasTrackedVideoSlots() const { return !mTrackedVideoSlots.empty(); }
+#endif
+
    void onSave(gfxstream::Stream* stream);
    static std::unique_ptr<EmulatedEglContext> onLoad(gfxstream::Stream* stream, EGLDisplay display);
   private:
@@ -86,6 +97,9 @@ class EmulatedEglContext {
     HandleType mHndl;
     GLESApi mVersion;
     GLDecoderContextData mContextData;
+#ifdef __ANDROID__
+    std::vector<std::shared_ptr<PooledRgbaSlot>> mTrackedVideoSlots;
+#endif
 };
 
 typedef std::shared_ptr<EmulatedEglContext> EmulatedEglContextPtr;

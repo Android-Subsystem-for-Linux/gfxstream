@@ -21,6 +21,15 @@
 #include "OpenGLESDispatch/EGLDispatch.h"
 #include "OpenGLESDispatch/GLESv1Dispatch.h"
 #include "gfxstream/common/logging.h"
+#ifdef __ANDROID__
+#include <unistd.h>
+
+#include "OpenGLESDispatch/DispatchTables.h"
+#include "color_buffer_gl.h"
+#ifndef EGL_SYNC_NATIVE_FENCE_ANDROID
+#define EGL_SYNC_NATIVE_FENCE_ANDROID 0x3144
+#endif
+#endif
 
 namespace gfxstream {
 namespace host {
@@ -94,10 +103,117 @@ EmulatedEglContext::EmulatedEglContext(EGLDisplay display,
         mContextData() { }
 
 EmulatedEglContext::~EmulatedEglContext() {
+#ifdef __ANDROID__
+    if (!mTrackedVideoSlots.empty()) {
+        if (mContext != EGL_NO_CONTEXT && s_egl.eglGetCurrentContext) {
+            EGLContext curCtx = s_egl.eglGetCurrentContext();
+            if (curCtx == mContext) {
+                flushTrackedVideoSlots(/*isFinish=*/false);
+            } else if (s_egl.eglGetCurrentDisplay && s_egl.eglGetCurrentSurface &&
+                       s_egl.eglMakeCurrent) {
+                EGLDisplay prevDisp = s_egl.eglGetCurrentDisplay();
+                EGLSurface prevDraw = s_egl.eglGetCurrentSurface(EGL_DRAW);
+                EGLSurface prevRead = s_egl.eglGetCurrentSurface(EGL_READ);
+                if (s_egl.eglMakeCurrent(mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, mContext) ==
+                    EGL_TRUE) {
+                    flushTrackedVideoSlots(/*isFinish=*/false);
+                    if (curCtx != EGL_NO_CONTEXT && prevDisp != EGL_NO_DISPLAY) {
+                        s_egl.eglMakeCurrent(prevDisp, prevDraw, prevRead, curCtx);
+                    } else {
+                        s_egl.eglMakeCurrent(mDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE,
+                                             EGL_NO_CONTEXT);
+                    }
+                }
+            }
+        }
+        for (auto& slot : mTrackedVideoSlots) {
+            if (slot) {
+                slot->pendingReaders.fetch_sub(1, std::memory_order_acq_rel);
+            }
+        }
+        mTrackedVideoSlots.clear();
+    }
+#endif
     if (mContext != EGL_NO_CONTEXT) {
         s_egl.eglDestroyContext(mDisplay, mContext);
     }
 }
+
+#ifdef __ANDROID__
+void EmulatedEglContext::trackPooledVideoSlot(std::shared_ptr<PooledRgbaSlot> slot) {
+    if (!slot) {
+        return;
+    }
+    for (const auto& existing : mTrackedVideoSlots) {
+        if (existing.get() == slot.get()) {
+            return;
+        }
+    }
+    slot->pendingReaders.fetch_add(1, std::memory_order_acq_rel);
+    mTrackedVideoSlots.push_back(std::move(slot));
+}
+
+void EmulatedEglContext::flushTrackedVideoSlots(bool isFinish, int existingNativeFenceFd) {
+    if (mTrackedVideoSlots.empty()) {
+        return;
+    }
+
+    int fenceFd = -1;
+    if (!isFinish) {
+        if (existingNativeFenceFd >= 0) {
+            fenceFd = dup(existingNativeFenceFd);
+        }
+        if (fenceFd < 0 && s_egl.eglCreateSyncKHR && s_egl.eglDupNativeFenceFDANDROID &&
+            s_egl.eglDestroySyncKHR) {
+            EGLSyncKHR sync =
+                s_egl.eglCreateSyncKHR(mDisplay, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
+            if (sync != EGL_NO_SYNC_KHR) {
+                if (mVersion > GLESApi_CM) {
+                    s_gles2.glFlush();
+                } else {
+                    s_gles1.glFlush();
+                }
+                fenceFd = s_egl.eglDupNativeFenceFDANDROID(mDisplay, sync);
+                s_egl.eglDestroySyncKHR(mDisplay, sync);
+            }
+        }
+        if (fenceFd < 0) {
+            if (mVersion > GLESApi_CM) {
+                s_gles2.glFinish();
+            } else {
+                s_gles1.glFinish();
+            }
+        }
+    }
+
+    for (auto& slot : mTrackedVideoSlots) {
+        if (!slot) {
+            continue;
+        }
+        if (fenceFd >= 0) {
+            const int dupFd = dup(fenceFd);
+            if (dupFd >= 0) {
+                slot->recordReadFence(dupFd);
+            } else {
+                if (mVersion > GLESApi_CM) {
+                    s_gles2.glFinish();
+                } else {
+                    s_gles1.glFinish();
+                }
+            }
+        }
+        // The blitter waits on slot->lastReadFenceFd (or glFinish already completed
+        // above), so release this reader reference immediately to avoid starving the
+        // pooled RGBA slot ring when a reader context goes idle.
+        slot->pendingReaders.fetch_sub(1, std::memory_order_acq_rel);
+    }
+    mTrackedVideoSlots.clear();
+
+    if (fenceFd >= 0) {
+        close(fenceFd);
+    }
+}
+#endif
 
 void EmulatedEglContext::onSave(gfxstream::Stream* stream) {
     stream->putBe32(mHndl);
