@@ -859,6 +859,9 @@ static void InitExtensionString(GLSupport& glSupport, std::string& ext) {
     if (glSupport.ext_GL_EXT_clip_cull_distance) {
         ext += "GL_EXT_clip_cull_distance ";
     }
+    if (glSupport.ext_GL_KHR_texture_compression_astc_ldr && glSupport.hasAstcSupport) {
+        ext += "GL_KHR_texture_compression_astc_ldr ";
+    }
 }
 
 void GLESv2Context::initExtensionString() {

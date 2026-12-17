@@ -1906,11 +1906,15 @@ void GLEScontext::initCapsLocked(const GLubyte * extensionString, bool nativeTex
             for (int i = 0; i < numCompressedFormats; ++i) {
                 GLint format = formats[i];
                 if (isEtc2Format(format)) {
-                    ++numEtc2FormatsSupported;
-                    found[format] = true;
+                    if (!found[format]) {
+                        ++numEtc2FormatsSupported;
+                        found[format] = true;
+                    }
                 } else if (isAstcFormat(format)) {
-                    ++numAstcFormatsSupported;
-                    found[format] = true;
+                    if (!found[format]) {
+                        ++numAstcFormatsSupported;
+                        found[format] = true;
+                    }
                 }
             }
 
