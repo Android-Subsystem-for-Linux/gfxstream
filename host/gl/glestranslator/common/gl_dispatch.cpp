@@ -196,6 +196,7 @@ void GLDispatch::clearDispatchFuncs() {
     LIST_GLES3_ONLY_FUNCTIONS(CLEAR_GL_FUNC)
     LIST_GLES3_EXTENSIONS_FUNCTIONS(CLEAR_GL_FUNC)
     LIST_GLES31_ONLY_FUNCTIONS(CLEAR_GL_FUNC)
+    LIST_GLES32_ONLY_FUNCTIONS(CLEAR_GL_FUNC)
     glGetTexImage = nullptr;
     m_isLoaded = false;
 }
@@ -243,6 +244,11 @@ void GLDispatch::dispatchFuncs(GLESVersion version, GlLibrary* glLib, EGLGetProc
     if (version >= GLES_3_1) {
         LIST_GLES31_ONLY_FUNCTIONS(LOAD_GLEXT_FUNC)
         LIST_GLES31_ONLY_FUNCTIONS(LOAD_GLEXT_FUNC_DEBUG_LOG_WRAPPER)
+    }
+
+    if (version >= GLES_3_2) {
+        LIST_GLES32_ONLY_FUNCTIONS(LOAD_GLEXT_FUNC)
+        LIST_GLES32_ONLY_FUNCTIONS(LOAD_GLEXT_FUNC_DEBUG_LOG_WRAPPER)
     }
 
     const char* kAngleName = "ANGLE";

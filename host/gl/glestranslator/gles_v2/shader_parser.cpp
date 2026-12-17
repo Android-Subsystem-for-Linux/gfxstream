@@ -15,6 +15,7 @@
 */
 
 #include "shader_parser.h"
+#include <GLES3/gl32.h>
 
 #include "adreno_shader_workaround.h"
 #include "common/gl_utils.h"
@@ -35,6 +36,12 @@ GenNameInfo ShaderParser::getGenNameInfo() const {
             return GenNameInfo(ShaderProgramType::FRAGMENT_SHADER);
         case GL_COMPUTE_SHADER:
             return GenNameInfo(ShaderProgramType::COMPUTE_SHADER);
+        case GL_GEOMETRY_SHADER:
+            return GenNameInfo(ShaderProgramType::GEOMETRY_SHADER);
+        case GL_TESS_CONTROL_SHADER:
+            return GenNameInfo(ShaderProgramType::TESS_CONTROL_SHADER);
+        case GL_TESS_EVALUATION_SHADER:
+            return GenNameInfo(ShaderProgramType::TESS_EVALUATION_SHADER);
         default:
             assert(0);
             return GenNameInfo(NamedObjectType::SHADER_OR_PROGRAM);

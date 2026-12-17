@@ -41,6 +41,25 @@ struct Extensions
 
     // GL_EXT_draw_buffers_indexed
     bool drawBuffersIndexedEXT = false;
+
+    bool clipCullDistanceEXT = false;
+    bool multiDrawArraysEXT = false;
+    bool multiDrawIndirectEXT = false;
+    bool drawElementsBaseVertexOES = false;
+    bool drawElementsBaseVertexEXT = false;
+    bool depthClampEXT = false;
+    bool sRGBWriteControlEXT = false;
+    bool multisampleCompatibilityEXT = false;
+    bool sampleShadingOES = false;
+    bool copyImageEXT = false;
+    bool textureBorderClampEXT = false;
+    bool textureNorm16EXT = false;
+    bool textureQueryLodEXT = false;
+    bool textureLodBiasQCOM = false;
+    bool polygonModeNV = false;
+    bool clipControlEXT = false;
+    bool blendFuncExtendedEXT = false;
+    bool disjointTimerQueryEXT = false;
 };
 
 class GL2Encoder : public gl2_encoder_context_t {
@@ -91,6 +110,24 @@ public:
         m_extensions.textureBufferEXT = hasExtension("GL_EXT_texture_buffer");
         m_extensions.textureBufferOES = hasExtension("GL_OES_texture_buffer");
         m_extensions.drawBuffersIndexedEXT = hasExtension("GL_EXT_draw_buffers_indexed");
+        m_extensions.clipCullDistanceEXT = hasExtension("GL_EXT_clip_cull_distance");
+        m_extensions.multiDrawArraysEXT = hasExtension("GL_EXT_multi_draw_arrays");
+        m_extensions.multiDrawIndirectEXT = hasExtension("GL_EXT_multi_draw_indirect");
+        m_extensions.drawElementsBaseVertexOES = hasExtension("GL_OES_draw_elements_base_vertex");
+        m_extensions.drawElementsBaseVertexEXT = hasExtension("GL_EXT_draw_elements_base_vertex");
+        m_extensions.depthClampEXT = hasExtension("GL_EXT_depth_clamp");
+        m_extensions.sRGBWriteControlEXT = hasExtension("GL_EXT_sRGB_write_control");
+        m_extensions.multisampleCompatibilityEXT = hasExtension("GL_EXT_multisample_compatibility");
+        m_extensions.sampleShadingOES = hasExtension("GL_OES_sample_shading");
+        m_extensions.copyImageEXT = hasExtension("GL_EXT_copy_image");
+        m_extensions.textureBorderClampEXT = hasExtension("GL_EXT_texture_border_clamp");
+        m_extensions.textureNorm16EXT = hasExtension("GL_EXT_texture_norm16");
+        m_extensions.textureQueryLodEXT = hasExtension("GL_EXT_texture_query_lod");
+        m_extensions.textureLodBiasQCOM = hasExtension("GL_QCOM_texture_lod_bias");
+        m_extensions.polygonModeNV = hasExtension("GL_NV_polygon_mode");
+        m_extensions.clipControlEXT = hasExtension("GL_EXT_clip_control");
+        m_extensions.blendFuncExtendedEXT = hasExtension("GL_EXT_blend_func_extended");
+        m_extensions.disjointTimerQueryEXT = hasExtension("GL_EXT_disjoint_timer_query");
     }
     bool hasExtension(const char* ext) const {
         return m_currExtensions.find(ext) != std::string::npos;
@@ -951,6 +988,61 @@ public:
 
     static void s_glStencilMask(void* self, GLuint mask);
     static void s_glClearStencil(void* self, int v);
+
+    // GLES 3.2 and native extension encoders
+    glTexBuffer_client_proc_t m_glTexBuffer_enc;
+    glTexBufferRange_client_proc_t m_glTexBufferRange_enc;
+    glEnablei_client_proc_t m_glEnablei_enc;
+    glDisablei_client_proc_t m_glDisablei_enc;
+    glBlendEquationi_client_proc_t m_glBlendEquationi_enc;
+    glBlendEquationSeparatei_client_proc_t m_glBlendEquationSeparatei_enc;
+    glBlendFunci_client_proc_t m_glBlendFunci_enc;
+    glBlendFuncSeparatei_client_proc_t m_glBlendFuncSeparatei_enc;
+    glColorMaski_client_proc_t m_glColorMaski_enc;
+    glIsEnabledi_client_proc_t m_glIsEnabledi_enc;
+    glFramebufferTexture_client_proc_t m_glFramebufferTexture_enc;
+    glTexStorage3DMultisample_client_proc_t m_glTexStorage3DMultisample_enc;
+    glTexParameterIiv_client_proc_t m_glTexParameterIiv_enc;
+    glTexParameterIuiv_client_proc_t m_glTexParameterIuiv_enc;
+    glGetTexParameterIiv_client_proc_t m_glGetTexParameterIiv_enc;
+    glGetTexParameterIuiv_client_proc_t m_glGetTexParameterIuiv_enc;
+    glSamplerParameterIiv_client_proc_t m_glSamplerParameterIiv_enc;
+    glSamplerParameterIuiv_client_proc_t m_glSamplerParameterIuiv_enc;
+    glGetSamplerParameterIiv_client_proc_t m_glGetSamplerParameterIiv_enc;
+    glGetSamplerParameterIuiv_client_proc_t m_glGetSamplerParameterIuiv_enc;
+    glMultiDrawArraysEXT_client_proc_t m_glMultiDrawArraysEXT_enc;
+    glQueryCounterEXT_client_proc_t m_glQueryCounterEXT_enc;
+
+    static void s_glTexBuffer(void* self, GLenum target, GLenum internalFormat, GLuint buffer);
+    static void s_glTexBufferRange(void* self, GLenum target, GLenum internalFormat, GLuint buffer, GLintptr offset, GLsizeiptr size);
+    static void s_glEnablei(void* self, GLenum cap, GLuint index);
+    static void s_glDisablei(void* self, GLenum cap, GLuint index);
+    static void s_glBlendEquationi(void* self, GLuint buf, GLenum mode);
+    static void s_glBlendEquationSeparatei(void* self, GLuint buf, GLenum modeRGB, GLenum modeAlpha);
+    static void s_glBlendFunci(void* self, GLuint buf, GLenum sfactor, GLenum dfactor);
+    static void s_glBlendFuncSeparatei(void* self, GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha);
+    static void s_glColorMaski(void* self, GLuint buf, GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha);
+    static GLboolean s_glIsEnabledi(void* self, GLenum cap, GLuint index);
+    static void s_glDrawElementsBaseVertex(void* self, GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+    static void s_glDrawRangeElementsBaseVertex(void* self, GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+    static void s_glDrawElementsInstancedBaseVertex(void* self, GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex);
+    static void s_glMultiDrawArraysEXT(void* self, GLenum mode, const GLint* first, const GLsizei* count, GLsizei primcount);
+    static void s_glMultiDrawElementsEXT(void* self, GLenum mode, const GLsizei* count, GLenum type, const GLvoid* const* indices, GLsizei primcount);
+    static void s_glMultiDrawElementsBaseVertexEXT(void* self, GLenum mode, const GLsizei* count, GLenum type, const GLvoid* const* indices, GLsizei drawcount, const GLint* basevertex);
+    static void s_glMultiDrawArraysIndirectEXT(void* self, GLenum mode, const void* indirect, GLsizei drawcount, GLsizei stride);
+    static void s_glMultiDrawElementsIndirectEXT(void* self, GLenum mode, GLenum type, const void* indirect, GLsizei drawcount, GLsizei stride);
+    static void s_glFramebufferTexture(void* self, GLenum target, GLenum attachment, GLuint texture, GLint level);
+    static void s_glTexStorage3DMultisample(void* self, GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixedsamplelocations);
+    static void s_glGetnUniformuiv(void* self, GLuint program, GLint location, GLsizei bufSize, GLuint* params);
+    static void s_glTexParameterIiv(void* self, GLenum target, GLenum pname, const GLint* params);
+    static void s_glTexParameterIuiv(void* self, GLenum target, GLenum pname, const GLuint* params);
+    static void s_glGetTexParameterIiv(void* self, GLenum target, GLenum pname, GLint* params);
+    static void s_glGetTexParameterIuiv(void* self, GLenum target, GLenum pname, GLuint* params);
+    static void s_glSamplerParameterIiv(void* self, GLuint sampler, GLenum pname, const GLint* param);
+    static void s_glSamplerParameterIuiv(void* self, GLuint sampler, GLenum pname, const GLuint* param);
+    static void s_glGetSamplerParameterIiv(void* self, GLuint sampler, GLenum pname, GLint* params);
+    static void s_glGetSamplerParameterIuiv(void* self, GLuint sampler, GLenum pname, GLuint* params);
+    static void s_glQueryCounterEXT(void* self, GLuint id, GLenum target);
 
 #define LIST_REMAINING_FUNCTIONS_FOR_VALIDATION(f) \
     f(glBindAttribLocation) \

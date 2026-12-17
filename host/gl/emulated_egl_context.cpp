@@ -61,6 +61,9 @@ std::unique_ptr<EmulatedEglContext> EmulatedEglContext::createImpl(
     } else if (version == GLESApi_3_1) {
         majorVersion = 3;
         minorVersion = 1;
+    } else if (version == GLESApi_3_2) {
+        majorVersion = 3;
+        minorVersion = 2;
     }
 
     std::vector<EGLint> contextAttribs = {

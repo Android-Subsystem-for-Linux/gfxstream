@@ -458,6 +458,70 @@ extern "C" {
 	void glBlendFuncSeparateiEXT(GLuint index, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha);
 	void glColorMaskiEXT(GLuint index, GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha);
 	GLboolean glIsEnablediEXT(GLenum cap, GLuint index);
+	void glBlendBarrier();
+	void glCopyImageSubData(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth);
+	void glEnablei(GLenum target, GLuint index);
+	void glDisablei(GLenum target, GLuint index);
+	void glBlendEquationi(GLuint index, GLenum mode);
+	void glBlendEquationSeparatei(GLuint index, GLenum modeRGB, GLenum modeAlpha);
+	void glBlendFunci(GLuint index, GLenum src, GLenum dst);
+	void glBlendFuncSeparatei(GLuint index, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha);
+	void glColorMaski(GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a);
+	GLboolean glIsEnabledi(GLenum target, GLuint index);
+	void glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+	void glDrawElementsBaseVertexOffsetAEMU(GLenum mode, GLsizei count, GLenum type, GLuint offset, GLint basevertex);
+	void glDrawElementsBaseVertexDataAEMU(GLenum mode, GLsizei count, GLenum type, void* data, GLuint datalen, GLint basevertex);
+	void glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+	void glDrawRangeElementsBaseVertexOffsetAEMU(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, GLuint offset, GLint basevertex);
+	void glDrawRangeElementsBaseVertexDataAEMU(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, void* data, GLuint datalen, GLint basevertex);
+	void glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex);
+	void glDrawElementsInstancedBaseVertexOffsetAEMU(GLenum mode, GLsizei count, GLenum type, GLuint offset, GLsizei instancecount, GLint basevertex);
+	void glDrawElementsInstancedBaseVertexDataAEMU(GLenum mode, GLsizei count, GLenum type, void* data, GLuint datalen, GLsizei instancecount, GLint basevertex);
+	void glFramebufferTexture(GLenum target, GLenum attachment, GLuint texture, GLint level);
+	void glPrimitiveBoundingBox(GLfloat minX, GLfloat minY, GLfloat minZ, GLfloat minW, GLfloat maxX, GLfloat maxY, GLfloat maxZ, GLfloat maxW);
+	GLenum glGetGraphicsResetStatus();
+	void glReadnPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLsizei bufSize, GLvoid* data);
+	void glGetnUniformfv(GLuint program, GLint location, GLsizei bufSize, GLfloat* params);
+	void glGetnUniformiv(GLuint program, GLint location, GLsizei bufSize, GLint* params);
+	void glGetnUniformuiv(GLuint program, GLint location, GLsizei bufSize, GLuint* params);
+	void glMinSampleShading(GLfloat value);
+	void glPatchParameteri(GLenum pname, GLint value);
+	void glTexParameterIiv(GLenum target, GLenum pname, const GLint* params);
+	void glTexParameterIuiv(GLenum target, GLenum pname, const GLuint* params);
+	void glGetTexParameterIiv(GLenum target, GLenum pname, GLint* params);
+	void glGetTexParameterIuiv(GLenum target, GLenum pname, GLuint* params);
+	void glSamplerParameterIiv(GLuint sampler, GLenum pname, const GLint* param);
+	void glSamplerParameterIuiv(GLuint sampler, GLenum pname, const GLuint* param);
+	void glGetSamplerParameterIiv(GLuint sampler, GLenum pname, GLint* params);
+	void glGetSamplerParameterIuiv(GLuint sampler, GLenum pname, GLuint* params);
+	void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer);
+	void glTexBufferRange(GLenum target, GLenum internalformat, GLuint buffer, GLintptr offset, GLsizeiptr size);
+	void glTexStorage3DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixedsamplelocations);
+	void glDrawElementsBaseVertexOES(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+	void glDrawRangeElementsBaseVertexOES(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+	void glDrawElementsInstancedBaseVertexOES(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex);
+	void glDrawElementsBaseVertexEXT(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+	void glDrawRangeElementsBaseVertexEXT(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+	void glDrawElementsInstancedBaseVertexEXT(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex);
+	void glMultiDrawElementsOffsetEXTAEMU(GLenum mode, const GLsizei* count, GLenum type, const GLuint64* offsets, GLsizei primcount);
+	void glMultiDrawElementsBaseVertexEXT(GLenum mode, const GLsizei* count, GLenum type, const GLvoid* const* indices, GLsizei drawcount, const GLint* basevertex);
+	void glMultiDrawElementsBaseVertexOffsetEXTAEMU(GLenum mode, const GLsizei* count, GLenum type, const GLuint64* offsets, GLsizei drawcount, const GLint* basevertex);
+	void glMultiDrawArraysIndirectEXT(GLenum mode, const void* indirect, GLsizei drawcount, GLsizei stride);
+	void glMultiDrawArraysIndirectOffsetEXTAEMU(GLenum mode, GLuint offset, GLsizei drawcount, GLsizei stride);
+	void glMultiDrawElementsIndirectEXT(GLenum mode, GLenum type, const void* indirect, GLsizei drawcount, GLsizei stride);
+	void glMultiDrawElementsIndirectOffsetEXTAEMU(GLenum mode, GLenum type, GLuint offset, GLsizei drawcount, GLsizei stride);
+	void glCopyImageSubDataEXT(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth);
+	void glMinSampleShadingOES(GLfloat value);
+	void glClipControlEXT(GLenum origin, GLenum depth);
+	void glBindFragDataLocationEXT(GLuint program, GLuint color, const GLchar* name);
+	void glBindFragDataLocationIndexedEXT(GLuint program, GLuint colorNumber, GLuint index, const GLchar* name);
+	GLint glGetFragDataIndexEXT(GLuint program, const GLchar* name);
+	void glQueryCounterEXT(GLuint id, GLenum target);
+	void glGetQueryObjectivEXT(GLuint id, GLenum pname, GLint* params);
+	void glGetQueryObjectuivEXT(GLuint id, GLenum pname, GLuint* params);
+	void glGetQueryObjecti64vEXT(GLuint id, GLenum pname, GLint64* params);
+	void glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64* params);
+	void glPolygonModeNV(GLenum face, GLenum mode);
 };
 
 #ifndef GET_CONTEXT
@@ -3135,5 +3199,393 @@ GLboolean glIsEnablediEXT(GLenum cap, GLuint index)
 {
 	GET_CONTEXT;
 	return ctx->glIsEnablediEXT(ctx, cap, index);
+}
+
+void glBlendBarrier()
+{
+	GET_CONTEXT;
+	ctx->glBlendBarrier(ctx);
+}
+
+void glCopyImageSubData(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth)
+{
+	GET_CONTEXT;
+	ctx->glCopyImageSubData(ctx, srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight, srcDepth);
+}
+
+void glEnablei(GLenum target, GLuint index)
+{
+	GET_CONTEXT;
+	ctx->glEnablei(ctx, target, index);
+}
+
+void glDisablei(GLenum target, GLuint index)
+{
+	GET_CONTEXT;
+	ctx->glDisablei(ctx, target, index);
+}
+
+void glBlendEquationi(GLuint index, GLenum mode)
+{
+	GET_CONTEXT;
+	ctx->glBlendEquationi(ctx, index, mode);
+}
+
+void glBlendEquationSeparatei(GLuint index, GLenum modeRGB, GLenum modeAlpha)
+{
+	GET_CONTEXT;
+	ctx->glBlendEquationSeparatei(ctx, index, modeRGB, modeAlpha);
+}
+
+void glBlendFunci(GLuint index, GLenum src, GLenum dst)
+{
+	GET_CONTEXT;
+	ctx->glBlendFunci(ctx, index, src, dst);
+}
+
+void glBlendFuncSeparatei(GLuint index, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha)
+{
+	GET_CONTEXT;
+	ctx->glBlendFuncSeparatei(ctx, index, srcRGB, dstRGB, srcAlpha, dstAlpha);
+}
+
+void glColorMaski(GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a)
+{
+	GET_CONTEXT;
+	ctx->glColorMaski(ctx, index, r, g, b, a);
+}
+
+GLboolean glIsEnabledi(GLenum target, GLuint index)
+{
+	GET_CONTEXT;
+	return ctx->glIsEnabledi(ctx, target, index);
+}
+
+void glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsBaseVertex(ctx, mode, count, type, indices, basevertex);
+}
+
+void glDrawElementsBaseVertexOffsetAEMU(GLenum mode, GLsizei count, GLenum type, GLuint offset, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsBaseVertexOffsetAEMU(ctx, mode, count, type, offset, basevertex);
+}
+
+void glDrawElementsBaseVertexDataAEMU(GLenum mode, GLsizei count, GLenum type, void* data, GLuint datalen, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsBaseVertexDataAEMU(ctx, mode, count, type, data, datalen, basevertex);
+}
+
+void glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawRangeElementsBaseVertex(ctx, mode, start, end, count, type, indices, basevertex);
+}
+
+void glDrawRangeElementsBaseVertexOffsetAEMU(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, GLuint offset, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawRangeElementsBaseVertexOffsetAEMU(ctx, mode, start, end, count, type, offset, basevertex);
+}
+
+void glDrawRangeElementsBaseVertexDataAEMU(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, void* data, GLuint datalen, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawRangeElementsBaseVertexDataAEMU(ctx, mode, start, end, count, type, data, datalen, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsInstancedBaseVertex(ctx, mode, count, type, indices, instancecount, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertexOffsetAEMU(GLenum mode, GLsizei count, GLenum type, GLuint offset, GLsizei instancecount, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsInstancedBaseVertexOffsetAEMU(ctx, mode, count, type, offset, instancecount, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertexDataAEMU(GLenum mode, GLsizei count, GLenum type, void* data, GLuint datalen, GLsizei instancecount, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsInstancedBaseVertexDataAEMU(ctx, mode, count, type, data, datalen, instancecount, basevertex);
+}
+
+void glFramebufferTexture(GLenum target, GLenum attachment, GLuint texture, GLint level)
+{
+	GET_CONTEXT;
+	ctx->glFramebufferTexture(ctx, target, attachment, texture, level);
+}
+
+void glPrimitiveBoundingBox(GLfloat minX, GLfloat minY, GLfloat minZ, GLfloat minW, GLfloat maxX, GLfloat maxY, GLfloat maxZ, GLfloat maxW)
+{
+	GET_CONTEXT;
+	ctx->glPrimitiveBoundingBox(ctx, minX, minY, minZ, minW, maxX, maxY, maxZ, maxW);
+}
+
+GLenum glGetGraphicsResetStatus()
+{
+	GET_CONTEXT;
+	return ctx->glGetGraphicsResetStatus(ctx);
+}
+
+void glReadnPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLsizei bufSize, GLvoid* data)
+{
+	GET_CONTEXT;
+	 if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+	ctx->glReadnPixels(ctx, x, y, width, height, format, type, bufSize, data);
+}
+
+void glGetnUniformfv(GLuint program, GLint location, GLsizei bufSize, GLfloat* params)
+{
+	GET_CONTEXT;
+	 if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+	ctx->glGetnUniformfv(ctx, program, location, bufSize, params);
+}
+
+void glGetnUniformiv(GLuint program, GLint location, GLsizei bufSize, GLint* params)
+{
+	GET_CONTEXT;
+	 if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+	ctx->glGetnUniformiv(ctx, program, location, bufSize, params);
+}
+
+void glGetnUniformuiv(GLuint program, GLint location, GLsizei bufSize, GLuint* params)
+{
+	GET_CONTEXT;
+	 if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+	ctx->glGetnUniformuiv(ctx, program, location, bufSize, params);
+}
+
+void glMinSampleShading(GLfloat value)
+{
+	GET_CONTEXT;
+	ctx->glMinSampleShading(ctx, value);
+}
+
+void glPatchParameteri(GLenum pname, GLint value)
+{
+	GET_CONTEXT;
+	ctx->glPatchParameteri(ctx, pname, value);
+}
+
+void glTexParameterIiv(GLenum target, GLenum pname, const GLint* params)
+{
+	GET_CONTEXT;
+	ctx->glTexParameterIiv(ctx, target, pname, params);
+}
+
+void glTexParameterIuiv(GLenum target, GLenum pname, const GLuint* params)
+{
+	GET_CONTEXT;
+	ctx->glTexParameterIuiv(ctx, target, pname, params);
+}
+
+void glGetTexParameterIiv(GLenum target, GLenum pname, GLint* params)
+{
+	GET_CONTEXT;
+	ctx->glGetTexParameterIiv(ctx, target, pname, params);
+}
+
+void glGetTexParameterIuiv(GLenum target, GLenum pname, GLuint* params)
+{
+	GET_CONTEXT;
+	ctx->glGetTexParameterIuiv(ctx, target, pname, params);
+}
+
+void glSamplerParameterIiv(GLuint sampler, GLenum pname, const GLint* param)
+{
+	GET_CONTEXT;
+	ctx->glSamplerParameterIiv(ctx, sampler, pname, param);
+}
+
+void glSamplerParameterIuiv(GLuint sampler, GLenum pname, const GLuint* param)
+{
+	GET_CONTEXT;
+	ctx->glSamplerParameterIuiv(ctx, sampler, pname, param);
+}
+
+void glGetSamplerParameterIiv(GLuint sampler, GLenum pname, GLint* params)
+{
+	GET_CONTEXT;
+	ctx->glGetSamplerParameterIiv(ctx, sampler, pname, params);
+}
+
+void glGetSamplerParameterIuiv(GLuint sampler, GLenum pname, GLuint* params)
+{
+	GET_CONTEXT;
+	ctx->glGetSamplerParameterIuiv(ctx, sampler, pname, params);
+}
+
+void glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer)
+{
+	GET_CONTEXT;
+	ctx->glTexBuffer(ctx, target, internalformat, buffer);
+}
+
+void glTexBufferRange(GLenum target, GLenum internalformat, GLuint buffer, GLintptr offset, GLsizeiptr size)
+{
+	GET_CONTEXT;
+	ctx->glTexBufferRange(ctx, target, internalformat, buffer, offset, size);
+}
+
+void glTexStorage3DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixedsamplelocations)
+{
+	GET_CONTEXT;
+	ctx->glTexStorage3DMultisample(ctx, target, samples, internalformat, width, height, depth, fixedsamplelocations);
+}
+
+void glDrawElementsBaseVertexOES(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsBaseVertexOES(ctx, mode, count, type, indices, basevertex);
+}
+
+void glDrawRangeElementsBaseVertexOES(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawRangeElementsBaseVertexOES(ctx, mode, start, end, count, type, indices, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertexOES(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsInstancedBaseVertexOES(ctx, mode, count, type, indices, instancecount, basevertex);
+}
+
+void glDrawElementsBaseVertexEXT(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsBaseVertexEXT(ctx, mode, count, type, indices, basevertex);
+}
+
+void glDrawRangeElementsBaseVertexEXT(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawRangeElementsBaseVertexEXT(ctx, mode, start, end, count, type, indices, basevertex);
+}
+
+void glDrawElementsInstancedBaseVertexEXT(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex)
+{
+	GET_CONTEXT;
+	ctx->glDrawElementsInstancedBaseVertexEXT(ctx, mode, count, type, indices, instancecount, basevertex);
+}
+
+void glMultiDrawElementsOffsetEXTAEMU(GLenum mode, const GLsizei* count, GLenum type, const GLuint64* offsets, GLsizei primcount)
+{
+	GET_CONTEXT;
+	ctx->glMultiDrawElementsOffsetEXTAEMU(ctx, mode, count, type, offsets, primcount);
+}
+
+void glMultiDrawElementsBaseVertexEXT(GLenum mode, const GLsizei* count, GLenum type, const GLvoid* const* indices, GLsizei drawcount, const GLint* basevertex)
+{
+	GET_CONTEXT;
+	ctx->glMultiDrawElementsBaseVertexEXT(ctx, mode, count, type, indices, drawcount, basevertex);
+}
+
+void glMultiDrawElementsBaseVertexOffsetEXTAEMU(GLenum mode, const GLsizei* count, GLenum type, const GLuint64* offsets, GLsizei drawcount, const GLint* basevertex)
+{
+	GET_CONTEXT;
+	ctx->glMultiDrawElementsBaseVertexOffsetEXTAEMU(ctx, mode, count, type, offsets, drawcount, basevertex);
+}
+
+void glMultiDrawArraysIndirectEXT(GLenum mode, const void* indirect, GLsizei drawcount, GLsizei stride)
+{
+	GET_CONTEXT;
+	ctx->glMultiDrawArraysIndirectEXT(ctx, mode, indirect, drawcount, stride);
+}
+
+void glMultiDrawArraysIndirectOffsetEXTAEMU(GLenum mode, GLuint offset, GLsizei drawcount, GLsizei stride)
+{
+	GET_CONTEXT;
+	ctx->glMultiDrawArraysIndirectOffsetEXTAEMU(ctx, mode, offset, drawcount, stride);
+}
+
+void glMultiDrawElementsIndirectEXT(GLenum mode, GLenum type, const void* indirect, GLsizei drawcount, GLsizei stride)
+{
+	GET_CONTEXT;
+	ctx->glMultiDrawElementsIndirectEXT(ctx, mode, type, indirect, drawcount, stride);
+}
+
+void glMultiDrawElementsIndirectOffsetEXTAEMU(GLenum mode, GLenum type, GLuint offset, GLsizei drawcount, GLsizei stride)
+{
+	GET_CONTEXT;
+	ctx->glMultiDrawElementsIndirectOffsetEXTAEMU(ctx, mode, type, offset, drawcount, stride);
+}
+
+void glCopyImageSubDataEXT(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth)
+{
+	GET_CONTEXT;
+	ctx->glCopyImageSubDataEXT(ctx, srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight, srcDepth);
+}
+
+void glMinSampleShadingOES(GLfloat value)
+{
+	GET_CONTEXT;
+	ctx->glMinSampleShadingOES(ctx, value);
+}
+
+void glClipControlEXT(GLenum origin, GLenum depth)
+{
+	GET_CONTEXT;
+	ctx->glClipControlEXT(ctx, origin, depth);
+}
+
+void glBindFragDataLocationEXT(GLuint program, GLuint color, const GLchar* name)
+{
+	GET_CONTEXT;
+	ctx->glBindFragDataLocationEXT(ctx, program, color, name);
+}
+
+void glBindFragDataLocationIndexedEXT(GLuint program, GLuint colorNumber, GLuint index, const GLchar* name)
+{
+	GET_CONTEXT;
+	ctx->glBindFragDataLocationIndexedEXT(ctx, program, colorNumber, index, name);
+}
+
+GLint glGetFragDataIndexEXT(GLuint program, const GLchar* name)
+{
+	GET_CONTEXT;
+	return ctx->glGetFragDataIndexEXT(ctx, program, name);
+}
+
+void glQueryCounterEXT(GLuint id, GLenum target)
+{
+	GET_CONTEXT;
+	ctx->glQueryCounterEXT(ctx, id, target);
+}
+
+void glGetQueryObjectivEXT(GLuint id, GLenum pname, GLint* params)
+{
+	GET_CONTEXT;
+	ctx->glGetQueryObjectivEXT(ctx, id, pname, params);
+}
+
+void glGetQueryObjectuivEXT(GLuint id, GLenum pname, GLuint* params)
+{
+	GET_CONTEXT;
+	ctx->glGetQueryObjectuivEXT(ctx, id, pname, params);
+}
+
+void glGetQueryObjecti64vEXT(GLuint id, GLenum pname, GLint64* params)
+{
+	GET_CONTEXT;
+	ctx->glGetQueryObjecti64vEXT(ctx, id, pname, params);
+}
+
+void glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64* params)
+{
+	GET_CONTEXT;
+	ctx->glGetQueryObjectui64vEXT(ctx, id, pname, params);
+}
+
+void glPolygonModeNV(GLenum face, GLenum mode)
+{
+	GET_CONTEXT;
+	ctx->glPolygonModeNV(ctx, face, mode);
 }
 

@@ -25,6 +25,7 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -227,6 +228,64 @@ GL_APICALL GLuint GL_APIENTRY glGetDebugMessageLog(GLuint count, GLsizei size, G
 GL_APICALL void GL_APIENTRY glPushDebugGroup(GLenum source, GLuint id, GLsizei length, const GLchar* message);
 GL_APICALL void GL_APIENTRY glPopDebugGroup(void);
 
+GL_APICALL void GL_APIENTRY glBlendBarrier(void);
+GL_APICALL void GL_APIENTRY glCopyImageSubData(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth);
+GL_APICALL void GL_APIENTRY glEnablei(GLenum target, GLuint index);
+GL_APICALL void GL_APIENTRY glDisablei(GLenum target, GLuint index);
+GL_APICALL void GL_APIENTRY glBlendEquationi(GLuint buf, GLenum mode);
+GL_APICALL void GL_APIENTRY glBlendEquationSeparatei(GLuint buf, GLenum modeRGB, GLenum modeAlpha);
+GL_APICALL void GL_APIENTRY glBlendFunci(GLuint buf, GLenum src, GLenum dst);
+GL_APICALL void GL_APIENTRY glBlendFuncSeparatei(GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha);
+GL_APICALL void GL_APIENTRY glColorMaski(GLuint index, GLboolean r, GLboolean g, GLboolean b, GLboolean a);
+GL_APICALL GLboolean GL_APIENTRY glIsEnabledi(GLenum target, GLuint index);
+GL_APICALL void GL_APIENTRY glDrawElementsBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+GL_APICALL void GL_APIENTRY glDrawRangeElementsBaseVertex(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+GL_APICALL void GL_APIENTRY glDrawElementsInstancedBaseVertex(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex);
+GL_APICALL void GL_APIENTRY glFramebufferTexture(GLenum target, GLenum attachment, GLuint texture, GLint level);
+GL_APICALL void GL_APIENTRY glPrimitiveBoundingBox(GLfloat minX, GLfloat minY, GLfloat minZ, GLfloat minW, GLfloat maxX, GLfloat maxY, GLfloat maxZ, GLfloat maxW);
+GL_APICALL GLenum GL_APIENTRY glGetGraphicsResetStatus(void);
+GL_APICALL void GL_APIENTRY glReadnPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type, GLsizei bufSize, void* data);
+GL_APICALL void GL_APIENTRY glGetnUniformfv(GLuint program, GLint location, GLsizei bufSize, GLfloat* params);
+GL_APICALL void GL_APIENTRY glGetnUniformiv(GLuint program, GLint location, GLsizei bufSize, GLint* params);
+GL_APICALL void GL_APIENTRY glGetnUniformuiv(GLuint program, GLint location, GLsizei bufSize, GLuint* params);
+GL_APICALL void GL_APIENTRY glMinSampleShading(GLfloat value);
+GL_APICALL void GL_APIENTRY glPatchParameteri(GLenum pname, GLint value);
+GL_APICALL void GL_APIENTRY glTexParameterIiv(GLenum target, GLenum pname, const GLint* params);
+GL_APICALL void GL_APIENTRY glTexParameterIuiv(GLenum target, GLenum pname, const GLuint* params);
+GL_APICALL void GL_APIENTRY glGetTexParameterIiv(GLenum target, GLenum pname, GLint* params);
+GL_APICALL void GL_APIENTRY glGetTexParameterIuiv(GLenum target, GLenum pname, GLuint* params);
+GL_APICALL void GL_APIENTRY glSamplerParameterIiv(GLuint sampler, GLenum pname, const GLint* param);
+GL_APICALL void GL_APIENTRY glSamplerParameterIuiv(GLuint sampler, GLenum pname, const GLuint* param);
+GL_APICALL void GL_APIENTRY glGetSamplerParameterIiv(GLuint sampler, GLenum pname, GLint* params);
+GL_APICALL void GL_APIENTRY glGetSamplerParameterIuiv(GLuint sampler, GLenum pname, GLuint* params);
+GL_APICALL void GL_APIENTRY glTexBuffer(GLenum target, GLenum internalformat, GLuint buffer);
+GL_APICALL void GL_APIENTRY glTexBufferRange(GLenum target, GLenum internalformat, GLuint buffer, GLintptr offset, GLsizeiptr size);
+GL_APICALL void GL_APIENTRY glTexStorage3DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLsizei depth, GLboolean fixedsamplelocations);
+
+GL_APICALL void GL_APIENTRY glDrawElementsBaseVertexOES(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+GL_APICALL void GL_APIENTRY glDrawRangeElementsBaseVertexOES(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+GL_APICALL void GL_APIENTRY glDrawElementsInstancedBaseVertexOES(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex);
+GL_APICALL void GL_APIENTRY glDrawElementsBaseVertexEXT(GLenum mode, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+GL_APICALL void GL_APIENTRY glDrawRangeElementsBaseVertexEXT(GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void* indices, GLint basevertex);
+GL_APICALL void GL_APIENTRY glDrawElementsInstancedBaseVertexEXT(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount, GLint basevertex);
+GL_APICALL void GL_APIENTRY glMultiDrawArraysEXT(GLenum mode, const GLint* first, const GLsizei* count, GLsizei primcount);
+GL_APICALL void GL_APIENTRY glMultiDrawElementsEXT(GLenum mode, const GLsizei* count, GLenum type, const void* const* indices, GLsizei primcount);
+GL_APICALL void GL_APIENTRY glMultiDrawElementsBaseVertexEXT(GLenum mode, const GLsizei* count, GLenum type, const void* const* indices, GLsizei drawcount, const GLint* basevertex);
+GL_APICALL void GL_APIENTRY glMultiDrawArraysIndirectEXT(GLenum mode, const void* indirect, GLsizei drawcount, GLsizei stride);
+GL_APICALL void GL_APIENTRY glMultiDrawElementsIndirectEXT(GLenum mode, GLenum type, const void* indirect, GLsizei drawcount, GLsizei stride);
+GL_APICALL void GL_APIENTRY glCopyImageSubDataEXT(GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth);
+GL_APICALL void GL_APIENTRY glMinSampleShadingOES(GLfloat value);
+GL_APICALL void GL_APIENTRY glClipControlEXT(GLenum origin, GLenum depth);
+GL_APICALL void GL_APIENTRY glBindFragDataLocationEXT(GLuint program, GLuint color, const GLchar* name);
+GL_APICALL void GL_APIENTRY glBindFragDataLocationIndexedEXT(GLuint program, GLuint colorNumber, GLuint index, const GLchar* name);
+GL_APICALL GLint GL_APIENTRY glGetFragDataIndexEXT(GLuint program, const GLchar* name);
+GL_APICALL void GL_APIENTRY glQueryCounterEXT(GLuint id, GLenum target);
+GL_APICALL void GL_APIENTRY glGetQueryObjectivEXT(GLuint id, GLenum pname, GLint* params);
+GL_APICALL void GL_APIENTRY glGetQueryObjectuivEXT(GLuint id, GLenum pname, GLuint* params);
+GL_APICALL void GL_APIENTRY glGetQueryObjecti64vEXT(GLuint id, GLenum pname, GLint64* params);
+GL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64* params);
+GL_APICALL void GL_APIENTRY glPolygonModeNV(GLenum face, GLenum mode);
+
 
 } // namespace gles2
 } // namespace translator
@@ -352,6 +411,62 @@ static __translatorMustCastToProperFunctionPointerType getProcAddressGles2(const
         (*s_gles2Extensions)["glBlendFuncSeparateiEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBlendFuncSeparateiEXT);
         (*s_gles2Extensions)["glColorMaskiEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glColorMaskiEXT);
         (*s_gles2Extensions)["glIsEnablediEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glIsEnablediEXT);
+        (*s_gles2Extensions)["glBlendBarrier"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBlendBarrier);
+        (*s_gles2Extensions)["glCopyImageSubData"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glCopyImageSubData);
+        (*s_gles2Extensions)["glEnablei"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glEnablei);
+        (*s_gles2Extensions)["glDisablei"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDisablei);
+        (*s_gles2Extensions)["glBlendEquationi"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBlendEquationi);
+        (*s_gles2Extensions)["glBlendEquationSeparatei"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBlendEquationSeparatei);
+        (*s_gles2Extensions)["glBlendFunci"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBlendFunci);
+        (*s_gles2Extensions)["glBlendFuncSeparatei"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBlendFuncSeparatei);
+        (*s_gles2Extensions)["glColorMaski"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glColorMaski);
+        (*s_gles2Extensions)["glIsEnabledi"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glIsEnabledi);
+        (*s_gles2Extensions)["glDrawElementsBaseVertex"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawElementsBaseVertex);
+        (*s_gles2Extensions)["glDrawRangeElementsBaseVertex"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawRangeElementsBaseVertex);
+        (*s_gles2Extensions)["glDrawElementsInstancedBaseVertex"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawElementsInstancedBaseVertex);
+        (*s_gles2Extensions)["glFramebufferTexture"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glFramebufferTexture);
+        (*s_gles2Extensions)["glPrimitiveBoundingBox"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glPrimitiveBoundingBox);
+        (*s_gles2Extensions)["glGetGraphicsResetStatus"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetGraphicsResetStatus);
+        (*s_gles2Extensions)["glReadnPixels"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glReadnPixels);
+        (*s_gles2Extensions)["glGetnUniformfv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetnUniformfv);
+        (*s_gles2Extensions)["glGetnUniformiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetnUniformiv);
+        (*s_gles2Extensions)["glGetnUniformuiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetnUniformuiv);
+        (*s_gles2Extensions)["glMinSampleShading"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glMinSampleShading);
+        (*s_gles2Extensions)["glPatchParameteri"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glPatchParameteri);
+        (*s_gles2Extensions)["glTexParameterIiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glTexParameterIiv);
+        (*s_gles2Extensions)["glTexParameterIuiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glTexParameterIuiv);
+        (*s_gles2Extensions)["glGetTexParameterIiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetTexParameterIiv);
+        (*s_gles2Extensions)["glGetTexParameterIuiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetTexParameterIuiv);
+        (*s_gles2Extensions)["glSamplerParameterIiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glSamplerParameterIiv);
+        (*s_gles2Extensions)["glSamplerParameterIuiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glSamplerParameterIuiv);
+        (*s_gles2Extensions)["glGetSamplerParameterIiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetSamplerParameterIiv);
+        (*s_gles2Extensions)["glGetSamplerParameterIuiv"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetSamplerParameterIuiv);
+        (*s_gles2Extensions)["glTexBuffer"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glTexBuffer);
+        (*s_gles2Extensions)["glTexBufferRange"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glTexBufferRange);
+        (*s_gles2Extensions)["glTexStorage3DMultisample"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glTexStorage3DMultisample);
+        (*s_gles2Extensions)["glDrawElementsBaseVertexOES"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawElementsBaseVertexOES);
+        (*s_gles2Extensions)["glDrawRangeElementsBaseVertexOES"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawRangeElementsBaseVertexOES);
+        (*s_gles2Extensions)["glDrawElementsInstancedBaseVertexOES"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawElementsInstancedBaseVertexOES);
+        (*s_gles2Extensions)["glDrawElementsBaseVertexEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawElementsBaseVertexEXT);
+        (*s_gles2Extensions)["glDrawRangeElementsBaseVertexEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawRangeElementsBaseVertexEXT);
+        (*s_gles2Extensions)["glDrawElementsInstancedBaseVertexEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glDrawElementsInstancedBaseVertexEXT);
+        (*s_gles2Extensions)["glMultiDrawArraysEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glMultiDrawArraysEXT);
+        (*s_gles2Extensions)["glMultiDrawElementsEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glMultiDrawElementsEXT);
+        (*s_gles2Extensions)["glMultiDrawElementsBaseVertexEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glMultiDrawElementsBaseVertexEXT);
+        (*s_gles2Extensions)["glMultiDrawArraysIndirectEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glMultiDrawArraysIndirectEXT);
+        (*s_gles2Extensions)["glMultiDrawElementsIndirectEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glMultiDrawElementsIndirectEXT);
+        (*s_gles2Extensions)["glCopyImageSubDataEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glCopyImageSubDataEXT);
+        (*s_gles2Extensions)["glMinSampleShadingOES"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glMinSampleShadingOES);
+        (*s_gles2Extensions)["glClipControlEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glClipControlEXT);
+        (*s_gles2Extensions)["glBindFragDataLocationEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBindFragDataLocationEXT);
+        (*s_gles2Extensions)["glBindFragDataLocationIndexedEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glBindFragDataLocationIndexedEXT);
+        (*s_gles2Extensions)["glGetFragDataIndexEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetFragDataIndexEXT);
+        (*s_gles2Extensions)["glQueryCounterEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glQueryCounterEXT);
+        (*s_gles2Extensions)["glGetQueryObjectivEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetQueryObjectivEXT);
+        (*s_gles2Extensions)["glGetQueryObjectuivEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetQueryObjectuivEXT);
+        (*s_gles2Extensions)["glGetQueryObjecti64vEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetQueryObjecti64vEXT);
+        (*s_gles2Extensions)["glGetQueryObjectui64vEXT"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glGetQueryObjectui64vEXT);
+        (*s_gles2Extensions)["glPolygonModeNV"] = (__translatorMustCastToProperFunctionPointerType)GLES2_NAMESPACED(glPolygonModeNV);
     }
     __translatorMustCastToProperFunctionPointerType ret=NULL;
     ProcTableMap::iterator val = s_gles2Extensions->find(procName);
@@ -1305,6 +1420,15 @@ GL_APICALL GLuint GL_APIENTRY glCreateShader(GLenum type){
         case GL_COMPUTE_SHADER:
             shaderProgramType = ShaderProgramType::COMPUTE_SHADER;
             break;
+        case GL_GEOMETRY_SHADER:
+            shaderProgramType = ShaderProgramType::GEOMETRY_SHADER;
+            break;
+        case GL_TESS_CONTROL_SHADER:
+            shaderProgramType = ShaderProgramType::TESS_CONTROL_SHADER;
+            break;
+        case GL_TESS_EVALUATION_SHADER:
+            shaderProgramType = ShaderProgramType::TESS_EVALUATION_SHADER;
+            break;
         default:
             shaderProgramType = ShaderProgramType::VERTEX_SHADER;
             break;
@@ -1433,6 +1557,10 @@ GL_APICALL void  GL_APIENTRY glDeleteTextures(GLsizei n, const GLuint* textures)
                     ctx->setBindedTexture(GL_TEXTURE_2D_MULTISAMPLE,0);
                 if (ctx->getBindedTexture(GL_TEXTURE_BUFFER) == textures[i])
                     ctx->setBindedTexture(GL_TEXTURE_BUFFER,0);
+                if (ctx->getBindedTexture(GL_TEXTURE_CUBE_MAP_ARRAY) == textures[i])
+                    ctx->setBindedTexture(GL_TEXTURE_CUBE_MAP_ARRAY,0);
+                if (ctx->getBindedTexture(GL_TEXTURE_2D_MULTISAMPLE_ARRAY) == textures[i])
+                    ctx->setBindedTexture(GL_TEXTURE_2D_MULTISAMPLE_ARRAY,0);
                 s_detachFromFramebuffer(NamedObjectType::TEXTURE, textures[i], GL_DRAW_FRAMEBUFFER);
                 s_detachFromFramebuffer(NamedObjectType::TEXTURE, textures[i], GL_READ_FRAMEBUFFER);
                 ctx->shareGroup()->deleteName(NamedObjectType::TEXTURE,
@@ -1461,6 +1589,9 @@ GL_APICALL void  GL_APIENTRY glDeleteProgram(GLuint program){
         s_detachShader(ctx, program, pData->getAttachedVertexShader());
         s_detachShader(ctx, program, pData->getAttachedFragmentShader());
         s_detachShader(ctx, program, pData->getAttachedComputeShader());
+        s_detachShader(ctx, program, pData->getAttachedShader(GL_GEOMETRY_SHADER));
+        s_detachShader(ctx, program, pData->getAttachedShader(GL_TESS_CONTROL_SHADER));
+        s_detachShader(ctx, program, pData->getAttachedShader(GL_TESS_EVALUATION_SHADER));
 
         ctx->shareGroup()->deleteName(NamedObjectType::SHADER_OR_PROGRAM, program);
     }
@@ -2275,6 +2406,12 @@ static void s_glStateQueryTv(bool es2, GLenum pname, T* params, GLStateQueryFunc
     case GL_TEXTURE_BINDING_BUFFER:
         *params = ctx->getBindedTexture(GL_TEXTURE_BUFFER);
         break;
+    case GL_TEXTURE_BINDING_CUBE_MAP_ARRAY:
+        *params = ctx->getBindedTexture(GL_TEXTURE_CUBE_MAP_ARRAY);
+        break;
+    case GL_TEXTURE_BINDING_2D_MULTISAMPLE_ARRAY:
+        *params = ctx->getBindedTexture(GL_TEXTURE_2D_MULTISAMPLE_ARRAY);
+        break;
     case GL_SAMPLER_BINDING:
         if (ctx->shareGroup().get()) {
             getter(pname,&i);
@@ -2540,6 +2677,12 @@ GL_APICALL void  GL_APIENTRY glGetBooleanv(GLenum pname, GLboolean* params){
         break;
     case GL_TEXTURE_BINDING_BUFFER:
         TO_GLBOOL(params, ctx->getBindedTexture(GL_TEXTURE_BUFFER));
+        break;
+    case GL_TEXTURE_BINDING_CUBE_MAP_ARRAY:
+        TO_GLBOOL(params, ctx->getBindedTexture(GL_TEXTURE_CUBE_MAP_ARRAY));
+        break;
+    case GL_TEXTURE_BINDING_2D_MULTISAMPLE_ARRAY:
+        TO_GLBOOL(params, ctx->getBindedTexture(GL_TEXTURE_2D_MULTISAMPLE_ARRAY));
         break;
     case GL_SAMPLER_BINDING:
         if (ctx->shareGroup().get()) {

@@ -44,6 +44,8 @@ TEXTURE_2D_ARRAY,
 TEXTURE_3D,
 TEXTURE_2D_MULTISAMPLE,
 TEXTURE_BUFFER,
+TEXTURE_CUBE_MAP_ARRAY,
+TEXTURE_2D_MULTISAMPLE_ARRAY,
 NUM_TEXTURE_TARGETS
 };
 
@@ -112,6 +114,23 @@ struct GLSupport {
     bool ext_GL_EXT_texture_buffer = false;
     bool ext_GL_EXT_draw_buffers_indexed = false;
     bool ext_GL_EXT_clip_cull_distance = false;
+    bool ext_GL_EXT_multi_draw_arrays = false;
+    bool ext_GL_EXT_multi_draw_indirect = false;
+    bool ext_GL_OES_draw_elements_base_vertex = false;
+    bool ext_GL_EXT_draw_elements_base_vertex = false;
+    bool ext_GL_EXT_depth_clamp = false;
+    bool ext_GL_EXT_sRGB_write_control = false;
+    bool ext_GL_EXT_multisample_compatibility = false;
+    bool ext_GL_OES_sample_shading = false;
+    bool ext_GL_EXT_copy_image = false;
+    bool ext_GL_EXT_texture_border_clamp = false;
+    bool ext_GL_EXT_texture_norm16 = false;
+    bool ext_GL_EXT_texture_query_lod = false;
+    bool ext_GL_QCOM_texture_lod_bias = false;
+    bool ext_GL_NV_polygon_mode = false;
+    bool ext_GL_EXT_clip_control = false;
+    bool ext_GL_EXT_blend_func_extended = false;
+    bool ext_GL_EXT_disjoint_timer_query = false;
 
     bool ext_GL_EXT_memory_object = false;
     bool ext_GL_EXT_semaphore = false;
@@ -628,6 +647,8 @@ protected:
     static bool           s_glExtensionsGles1Initialized;
     static std::string*   s_glExtensionsGles31;
     static bool           s_glExtensionsGles31Initialized;
+    static std::string*   s_glExtensionsGles32;
+    static bool           s_glExtensionsGles32Initialized;
     static std::string*   s_glExtensions;
     static bool           s_glExtensionsInitialized;
 
@@ -637,6 +658,8 @@ protected:
     static GLSupport      s_glSupport;
     // Special for ES3.1
     static GLSupport      s_glSupportGles31;
+    // Special for ES3.2
+    static GLSupport      s_glSupportGles32;
 
     int m_glesMajorVersion = 1;
     int m_glesMinorVersion = 0;
@@ -699,6 +722,10 @@ private:
     static std::string    s_glVendorGles31;
     static std::string    s_glRendererGles31;
     static std::string    s_glVersionGles31;
+
+    static std::string    s_glVendorGles32;
+    static std::string    s_glRendererGles32;
+    static std::string    s_glVersionGles32;
 
     static std::string    s_glVendor;
     static std::string    s_glRenderer;

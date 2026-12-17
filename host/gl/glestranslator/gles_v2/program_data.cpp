@@ -25,6 +25,7 @@
 #include "common/share_group.h"
 
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 #include <string.h>
 #include <unordered_set>
 
@@ -59,6 +60,15 @@ static int s_glShaderType2ShaderType(GLenum type) {
         break;
     case GL_COMPUTE_SHADER:
         return ProgramData::COMPUTE;
+        break;
+    case GL_GEOMETRY_SHADER:
+        return ProgramData::GEOMETRY;
+        break;
+    case GL_TESS_CONTROL_SHADER:
+        return ProgramData::TESS_CONTROL;
+        break;
+    case GL_TESS_EVALUATION_SHADER:
+        return ProgramData::TESS_EVALUATION;
         break;
     default:
         assert(0);
@@ -416,6 +426,15 @@ void ProgramData::restore(ObjectLocalName localName,
                 break;
             case COMPUTE:
                 type = GL_COMPUTE_SHADER;
+                break;
+            case GEOMETRY:
+                type = GL_GEOMETRY_SHADER;
+                break;
+            case TESS_CONTROL:
+                type = GL_TESS_CONTROL_SHADER;
+                break;
+            case TESS_EVALUATION:
+                type = GL_TESS_EVALUATION_SHADER;
                 break;
             default:
                 assert(0);

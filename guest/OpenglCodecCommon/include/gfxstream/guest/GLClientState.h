@@ -660,6 +660,8 @@ private:
         TEXTURE_3D = 4,
         TEXTURE_2D_MULTISAMPLE = 5,
         TEXTURE_BUFFER = 6,
+        TEXTURE_CUBE_MAP_ARRAY = 7,
+        TEXTURE_2D_MULTISAMPLE_ARRAY = 8,
         TEXTURE_TARGET_COUNT
     };
     struct TextureUnit {

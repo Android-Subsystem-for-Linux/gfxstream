@@ -576,6 +576,10 @@ EglOsEglDisplay::EglOsEglDisplay(bool nullEgl) {
     static const EGLint pbufAttribs[] =
         { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
 
+    static const EGLint gles32Attribs[] =
+       { EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
+         EGL_CONTEXT_MINOR_VERSION_KHR, 2, EGL_NONE };
+
     static const EGLint gles31Attribs[] =
        { EGL_CONTEXT_MAJOR_VERSION_KHR, 3,
          EGL_CONTEXT_MINOR_VERSION_KHR, 1, EGL_NONE };
@@ -594,15 +598,21 @@ EglOsEglDisplay::EglOsEglDisplay(bool nullEgl) {
                 config, pbufAttribs);
         if (surface != EGL_NO_SURFACE) {
             EGLContext ctx = mDispatcher.eglCreateContext(mDisplay,
-                    config, EGL_NO_CONTEXT, gles31Attribs);
+                    config, EGL_NO_CONTEXT, gles32Attribs);
 
             if (ctx != EGL_NO_CONTEXT) {
-                mGlesVersion = GlesVersion::ES31;
+                mGlesVersion = GlesVersion::ES32;
             } else {
-                ctx = mDispatcher.eglCreateContext(mDisplay, config,
-                        EGL_NO_CONTEXT, gles30Attribs);
+                ctx = mDispatcher.eglCreateContext(mDisplay,
+                        config, EGL_NO_CONTEXT, gles31Attribs);
                 if (ctx != EGL_NO_CONTEXT) {
-                    mGlesVersion = GlesVersion::ES30;
+                    mGlesVersion = GlesVersion::ES31;
+                } else {
+                    ctx = mDispatcher.eglCreateContext(mDisplay, config,
+                            EGL_NO_CONTEXT, gles30Attribs);
+                    if (ctx != EGL_NO_CONTEXT) {
+                        mGlesVersion = GlesVersion::ES30;
+                    }
                 }
             }
             mDispatcher.eglDestroySurface(mDisplay, surface);
@@ -621,8 +631,6 @@ EglOsEglDisplay::~EglOsEglDisplay() {
 }
 
 EglOS::GlesVersion EglOsEglDisplay::getMaxGlesVersion() {
-    // Maximum GLES3.1
-    // GLES3.2 will also need some more autogen + enums if anyone is interested.
     return mGlesVersion;
 }
 
