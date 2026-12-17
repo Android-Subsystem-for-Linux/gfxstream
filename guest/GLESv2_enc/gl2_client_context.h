@@ -527,6 +527,9 @@ struct gl2_client_context_t {
 	glGetQueryObjecti64vEXT_client_proc_t glGetQueryObjecti64vEXT;
 	glGetQueryObjectui64vEXT_client_proc_t glGetQueryObjectui64vEXT;
 	glPolygonModeNV_client_proc_t glPolygonModeNV;
+	glBufferStorageEXT_client_proc_t glBufferStorageEXT;
+	glBufferStorageExternalBlobAEMU_client_proc_t glBufferStorageExternalBlobAEMU;
+	glReleaseExternalBlobAEMU_client_proc_t glReleaseExternalBlobAEMU;
 	virtual ~gl2_client_context_t() {}
 
 	typedef gl2_client_context_t *CONTEXT_ACCESSOR_TYPE(void);

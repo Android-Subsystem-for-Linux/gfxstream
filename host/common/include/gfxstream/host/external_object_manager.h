@@ -158,6 +158,8 @@ class ExternalObjectManager {
                                uint32_t streamHandleType, uint32_t caching,
                                std::optional<VulkanInfo> vulkanInfoOpt);
     std::optional<BlobDescriptorInfo> removeBlobDescriptorInfo(uint32_t ctx_id, uint64_t blobId);
+    bool releaseBlobDescriptorInfo(uint32_t ctx_id, uint64_t blobId);
+    void removeBlobDescriptorsForContext(uint32_t ctx_id);
 
     void addSyncDescriptorInfo(uint32_t ctx_id, uint64_t syncId, ManagedDescriptor descriptor,
                                uint32_t streamHandleType);
@@ -194,6 +196,9 @@ class ExternalObjectManager {
 
     DISALLOW_COPY_ASSIGN_AND_MOVE(ExternalObjectManager);
 };
+
+void setCurrentVirtioGpuContextId(uint32_t ctxId);
+uint32_t getCurrentVirtioGpuContextId();
 
 }  // namespace host
 }  // namespace gfxstream

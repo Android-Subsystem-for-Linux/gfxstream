@@ -520,7 +520,10 @@
 #define OP_glGetQueryObjecti64vEXT 					2548
 #define OP_glGetQueryObjectui64vEXT 					2549
 #define OP_glPolygonModeNV 					2550
-#define OP_last 					2551
+#define OP_glBufferStorageEXT 					2551
+#define OP_glBufferStorageExternalBlobAEMU 					2552
+#define OP_glReleaseExternalBlobAEMU 					2553
+#define OP_last 					2554
 
 
 #endif

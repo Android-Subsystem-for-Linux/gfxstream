@@ -347,12 +347,27 @@
 
 namespace GLESv2Validation {
 
+#ifndef GL_MAP_PERSISTENT_BIT_EXT
+#define GL_MAP_PERSISTENT_BIT_EXT 0x0040
+#endif
+#ifndef GL_MAP_COHERENT_BIT_EXT
+#define GL_MAP_COHERENT_BIT_EXT 0x0080
+#endif
+#ifndef GL_BUFFER_IMMUTABLE_STORAGE_EXT
+#define GL_BUFFER_IMMUTABLE_STORAGE_EXT 0x821F
+#endif
+#ifndef GL_BUFFER_STORAGE_FLAGS_EXT
+#define GL_BUFFER_STORAGE_FLAGS_EXT 0x8220
+#endif
+
 GLbitfield allBufferMapAccessFlags =
     GL_MAP_READ_BIT | GL_MAP_WRITE_BIT |
     GL_MAP_INVALIDATE_RANGE_BIT |
     GL_MAP_INVALIDATE_BUFFER_BIT |
     GL_MAP_FLUSH_EXPLICIT_BIT |
-    GL_MAP_UNSYNCHRONIZED_BIT;
+    GL_MAP_UNSYNCHRONIZED_BIT |
+    GL_MAP_PERSISTENT_BIT_EXT |
+    GL_MAP_COHERENT_BIT_EXT;
 
 bool bufferTarget(GL2Encoder* ctx, GLenum target) {
     int glesMajorVersion = ctx->majorVersion();
@@ -393,6 +408,9 @@ bool bufferParam(GL2Encoder* ctx, GLenum pname) {
     case GL_BUFFER_MAP_LENGTH:
     case GL_BUFFER_MAP_OFFSET:
         return glesMajorVersion >= 3;
+    case GL_BUFFER_IMMUTABLE_STORAGE_EXT:
+    case GL_BUFFER_STORAGE_FLAGS_EXT:
+        return ctx->getExtensions().bufferStorageEXT;
     default:
         return false;
     }

@@ -30,6 +30,7 @@ public:
     using EM = EntityManager<32, 16, 16, Data>;
     using IterFunc = typename UCM::ComponentIteratorFunc;
     using ConstIterFunc = typename UCM::ConstComponentIteratorFunc;
+    using ConstKeyIterFunc = std::function<void(IndexType index, const Data& data)>;
     using Handle = typename EM::EntityHandle;
 
     void add(IndexType index, const Data& data) {
@@ -117,6 +118,32 @@ public:
             auto handle = index2Handle(it.first);
             func(true /* live */, handle, handle, it.second);
         }
+    }
+
+    void forEachLiveKey_const(ConstKeyIterFunc func) const {
+        mComponentManager.forEachLiveComponent_const(
+            [&func](bool /*live*/,
+                    typename UCM::ComponentHandle /*ch*/,
+                    typename UCM::EntityHandle eh,
+                    const Data& data) {
+                func(static_cast<IndexType>(EM::getHandleIndex(eh)), data);
+            });
+
+        for (const auto& it : mMap) {
+            func(it.first, it.second);
+        }
+    }
+
+    size_t countLive() const {
+        size_t count = mMap.size();
+        mComponentManager.forEachLiveComponent_const(
+            [&count](bool /*live*/,
+                     typename UCM::ComponentHandle /*ch*/,
+                     typename UCM::EntityHandle /*eh*/,
+                     const Data& /*data*/) {
+                ++count;
+            });
+        return count;
     }
 
 private:

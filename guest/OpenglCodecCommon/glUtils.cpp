@@ -648,6 +648,10 @@ size_t glUtilsParamSize(GLenum param)
     case GL_SCISSOR_TEST:
     case GL_MAX_TEXTURE_UNITS:
     case GL_ACTIVE_TEXTURE:
+#ifndef GL_CONTEXT_FLAGS
+#define GL_CONTEXT_FLAGS 0x821E
+#endif
+    case GL_CONTEXT_FLAGS:
     case GL_ALPHA_BITS:
     case GL_ARRAY_BUFFER_BINDING:
     case GL_BLUE_BITS:

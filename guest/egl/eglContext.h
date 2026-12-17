@@ -29,7 +29,8 @@ struct EGLContext_t {
         NEVER_CURRENT   =   0x00020000
     };
 
-    EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* shareCtx, int maj, int min);
+    EGLContext_t(EGLDisplay dpy, EGLConfig config, EGLContext_t* shareCtx, int maj, int min,
+                 bool noError = false);
     ~EGLContext_t();
     uint32_t            flags;
     EGLDisplay          dpy;
@@ -50,6 +51,7 @@ struct EGLContext_t {
     const char*         extensionString;
     std::vector<std::string> extensionStringArray;
     EGLint              deletePending;
+    bool                noError;
     gfxstream::guest::GLClientState * getClientState(){ return clientState; }
     gfxstream::guest::GLSharedGroupPtr getSharedGroup(){ return sharedGroup; }
     int getGoldfishSyncFd();

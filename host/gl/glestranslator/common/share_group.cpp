@@ -99,12 +99,12 @@ void ShareGroup::postSave(gfxstream::Stream* stream) {
     // We need to mark the textures dirty, for those that has been bound to
     // a potential render target.
     NameSpace* renderbufferNs = m_nameSpace[(int)NamedObjectType::RENDERBUFFER];
-    for (ObjectDataMap::const_iterator it = renderbufferNs->objDataMapBegin();
-        it != renderbufferNs->objDataMapEnd();
-        it ++) {
-        RenderbufferData* rbData = (RenderbufferData*)it->second.get();
-        rbData->makeTextureDirty();
-    }
+    renderbufferNs->forEachObjectData(
+        [](ObjectLocalName /*localName*/, const ObjectDataPtr& data) {
+            if (!data) return;
+            RenderbufferData* rbData = (RenderbufferData*)data.get();
+            rbData->makeTextureDirty();
+        });
 }
 
 void ShareGroup::postLoadRestore() {
@@ -384,6 +384,42 @@ ObjectDataPtr ShareGroup::getObjectDataPtr(NamedObjectType p_type,
 
     ObjectDataAutoLock lock(this);
     return getObjectDataPtrNoLock(p_type, p_localName);
+}
+
+unsigned int ShareGroup::getGlobalNameAndObjectData(NamedObjectType p_type,
+                                                    ObjectLocalName p_localName,
+                                                    ObjectData** outData) {
+    assert(p_type != NamedObjectType::FRAMEBUFFER);
+    if (toIndex(p_type) >= toIndex(NamedObjectType::NUM_OBJECT_TYPES)) {
+        if (outData) *outData = nullptr;
+        return 0;
+    }
+
+    gfxstream::base::AutoLock lock(m_namespaceLock);
+    ObjectDataAutoLock objDataLock(this);
+    NameSpace* ns = m_nameSpace[toIndex(p_type)];
+    if (outData) {
+        *outData = ns->getObjectDataPtr(p_localName).get();
+    }
+    return ns->getGlobalName(p_localName);
+}
+
+unsigned int ShareGroup::getGlobalNameAndObjectDataPtr(NamedObjectType p_type,
+                                                       ObjectLocalName p_localName,
+                                                       ObjectDataPtr* outData) {
+    assert(p_type != NamedObjectType::FRAMEBUFFER);
+    if (toIndex(p_type) >= toIndex(NamedObjectType::NUM_OBJECT_TYPES)) {
+        if (outData) *outData = {};
+        return 0;
+    }
+
+    gfxstream::base::AutoLock lock(m_namespaceLock);
+    ObjectDataAutoLock objDataLock(this);
+    NameSpace* ns = m_nameSpace[toIndex(p_type)];
+    if (outData) {
+        *outData = ns->getObjectDataPtr(p_localName);
+    }
+    return ns->getGlobalName(p_localName);
 }
 
 #define CC_LIKELY( exp )    (__builtin_expect( !!(exp), true ))
