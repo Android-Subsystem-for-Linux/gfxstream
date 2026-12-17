@@ -16,6 +16,7 @@
 
 #include "common/named_object.h"
 
+#include <GLES3/gl32.h>
 #include "common/gles_context.h"
 #include "common/object_name_space.h"
 #include "gfxstream/synchronization/Lock.h"
@@ -61,6 +62,18 @@ NamedObject::NamedObject(GenNameInfo genNameInfo,
                     case ShaderProgramType::COMPUTE_SHADER:
                         m_globalName = GLEScontext::dispatcher().glCreateShader(
                                 GL_COMPUTE_SHADER);
+                        break;
+                    case ShaderProgramType::GEOMETRY_SHADER:
+                        m_globalName = GLEScontext::dispatcher().glCreateShader(
+                                GL_GEOMETRY_SHADER);
+                        break;
+                    case ShaderProgramType::TESS_CONTROL_SHADER:
+                        m_globalName = GLEScontext::dispatcher().glCreateShader(
+                                GL_TESS_CONTROL_SHADER);
+                        break;
+                    case ShaderProgramType::TESS_EVALUATION_SHADER:
+                        m_globalName = GLEScontext::dispatcher().glCreateShader(
+                                GL_TESS_EVALUATION_SHADER);
                         break;
                 }
                 break;

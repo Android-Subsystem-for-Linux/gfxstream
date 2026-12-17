@@ -36,7 +36,9 @@ public:
     virtual void init(bool nativeTextureDecompressionEnabled,
                       bool programBinaryLinkStatusEnabled) override;
     virtual const GLSupport* getCaps() const override {
-        if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
+        if (m_glesMajorVersion == 3 && m_glesMinorVersion >= 2) {
+            return &s_glSupportGles32;
+        } else if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
             return &s_glSupportGles31;
         } else {
             return &s_glSupport;
@@ -51,6 +53,9 @@ public:
         Elements,
         ElementsInstanced,
         RangeElements,
+        ElementsBaseVertex,
+        ElementsInstancedBaseVertex,
+        RangeElementsBaseVertex,
         Arrays,
         ArraysInstanced,
     };
@@ -64,7 +69,8 @@ public:
         const GLvoid* indices,
         GLsizei primcount,
         GLuint start,
-        GLuint end);
+        GLuint end,
+        GLint basevertex = 0);
 
     void setupArraysPointers(GLESConversionArrays& fArrs,GLint first,GLsizei count,GLenum type,const GLvoid* indices,bool direct, bool* needEnablingPostDraw);
     void setVertexAttribDivisor(GLuint bindingindex, GLuint divisor);

@@ -10589,23 +10589,101 @@ size_t gles2_decoder_context_t::decode(void *buf, size_t len, IOStream *stream, 
 		}
 		case OP_glMultiDrawArraysEXT: {
 			gfxstream::base::beginTrace("glMultiDrawArraysEXT decode");
-			if (useChecksum) {
-				if (packetLen - 8 < checksumSize) {
-					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet "
-						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
-					if (this->onInvalidParam) {
-						this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
-					}
-					gfxstream::base::endTrace();
-					break;
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
 				}
-				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
-					packetLen - checksumSize, ptr + packetLen - checksumSize,
-					checksumSize, "gles2_decoder_context_t::decode, OP_glMultiDrawArraysEXT: GL checksumCalculator failure\n");
+				gfxstream::base::endTrace();
+				break;
 			}
-			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glMultiDrawArraysEXT\n");
-			if (this->onUnsupportedOpcode) {
-				this->onUnsupportedOpcode(this, "OP_glMultiDrawArraysEXT");
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_first __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_first) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_first(ptr + curOffset + 4, size_first);
+			curOffset += 4 + static_cast<size_t>(size_first);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_count __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_count) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_count(ptr + curOffset + 4, size_count);
+			curOffset += 4 + static_cast<size_t>(size_count);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_primcount = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glMultiDrawArraysEXT: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (var_primcount >= 0 && static_cast<uint64_t>(var_primcount) * sizeof(GLint) <= size_first && static_cast<uint64_t>(var_primcount) * sizeof(GLsizei) <= size_count);
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysEXT");
+				}
+			}
+			const bool decoderBuffersAllocated = true && (size_first == 0 || inptr_first.get() != nullptr) && (size_count == 0 || inptr_count.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glMultiDrawArraysEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glMultiDrawArraysEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glMultiDrawArraysEXT(mode:0x%08x first:%p(%u) count:%p(%u) primcount:%d )", stream, var_mode, (const GLint*)(inptr_first.get()), size_first, (const GLsizei*)(inptr_count.get()), size_count, var_primcount);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+			} else {
+			this->glMultiDrawArraysEXT(var_mode, size_first == 0 ? nullptr : (const GLint*)(inptr_first.get()), size_count == 0 ? nullptr : (const GLsizei*)(inptr_count.get()), var_primcount);
 			}
 			SET_LASTCALL("glMultiDrawArraysEXT");
 			gfxstream::base::endTrace();
@@ -29904,6 +29982,4467 @@ size_t gles2_decoder_context_t::decode(void *buf, size_t len, IOStream *stream, 
 			}
 			stream->flush();
 			SET_LASTCALL("glIsEnablediEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBlendBarrier: {
+			gfxstream::base::beginTrace("glBlendBarrier decode");
+			size_t curOffset = 8;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendBarrier truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendBarrier");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBlendBarrier: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBlendBarrier", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBlendBarrier()", stream);
+			this->glBlendBarrier();
+			SET_LASTCALL("glBlendBarrier");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glCopyImageSubData: {
+			gfxstream::base::beginTrace("glCopyImageSubData decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_srcName = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_srcTarget = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcLevel = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcX = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcY = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcZ = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_dstName = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_dstTarget = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstLevel = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstX = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstY = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstZ = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_srcWidth = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_srcHeight = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_srcDepth = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubData truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubData");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glCopyImageSubData: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glCopyImageSubData", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glCopyImageSubData(srcName:%u srcTarget:0x%08x srcLevel:%d srcX:%d srcY:%d srcZ:%d dstName:%u dstTarget:0x%08x dstLevel:%d dstX:%d dstY:%d dstZ:%d srcWidth:%d srcHeight:%d srcDepth:%d )", stream, var_srcName, var_srcTarget, var_srcLevel, var_srcX, var_srcY, var_srcZ, var_dstName, var_dstTarget, var_dstLevel, var_dstX, var_dstY, var_dstZ, var_srcWidth, var_srcHeight, var_srcDepth);
+			this->glCopyImageSubData(var_srcName, var_srcTarget, var_srcLevel, var_srcX, var_srcY, var_srcZ, var_dstName, var_dstTarget, var_dstLevel, var_dstX, var_dstY, var_dstZ, var_srcWidth, var_srcHeight, var_srcDepth);
+			SET_LASTCALL("glCopyImageSubData");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glEnablei: {
+			gfxstream::base::beginTrace("glEnablei decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glEnablei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glEnablei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glEnablei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glEnablei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glEnablei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glEnablei");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glEnablei: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glEnablei", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glEnablei(target:0x%08x index:%u )", stream, var_target, var_index);
+			this->glEnablei(var_target, var_index);
+			SET_LASTCALL("glEnablei");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDisablei: {
+			gfxstream::base::beginTrace("glDisablei decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDisablei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDisablei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDisablei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDisablei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDisablei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDisablei");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glDisablei: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glDisablei", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glDisablei(target:0x%08x index:%u )", stream, var_target, var_index);
+			this->glDisablei(var_target, var_index);
+			SET_LASTCALL("glDisablei");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBlendEquationi: {
+			gfxstream::base::beginTrace("glBlendEquationi decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendEquationi truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendEquationi");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendEquationi truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendEquationi");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendEquationi truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendEquationi");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBlendEquationi: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBlendEquationi", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBlendEquationi(index:%u mode:0x%08x )", stream, var_index, var_mode);
+			this->glBlendEquationi(var_index, var_mode);
+			SET_LASTCALL("glBlendEquationi");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBlendEquationSeparatei: {
+			gfxstream::base::beginTrace("glBlendEquationSeparatei decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendEquationSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendEquationSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendEquationSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendEquationSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_modeRGB = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendEquationSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendEquationSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_modeAlpha = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendEquationSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendEquationSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBlendEquationSeparatei: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBlendEquationSeparatei", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBlendEquationSeparatei(index:%u modeRGB:0x%08x modeAlpha:0x%08x )", stream, var_index, var_modeRGB, var_modeAlpha);
+			this->glBlendEquationSeparatei(var_index, var_modeRGB, var_modeAlpha);
+			SET_LASTCALL("glBlendEquationSeparatei");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBlendFunci: {
+			gfxstream::base::beginTrace("glBlendFunci decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFunci truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFunci");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFunci truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFunci");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_src = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFunci truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFunci");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_dst = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFunci truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFunci");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBlendFunci: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBlendFunci", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBlendFunci(index:%u src:0x%08x dst:0x%08x )", stream, var_index, var_src, var_dst);
+			this->glBlendFunci(var_index, var_src, var_dst);
+			SET_LASTCALL("glBlendFunci");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBlendFuncSeparatei: {
+			gfxstream::base::beginTrace("glBlendFuncSeparatei decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFuncSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFuncSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFuncSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFuncSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_srcRGB = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFuncSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFuncSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_dstRGB = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFuncSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFuncSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_srcAlpha = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFuncSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFuncSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_dstAlpha = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBlendFuncSeparatei truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBlendFuncSeparatei");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBlendFuncSeparatei: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBlendFuncSeparatei", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBlendFuncSeparatei(index:%u srcRGB:0x%08x dstRGB:0x%08x srcAlpha:0x%08x dstAlpha:0x%08x )", stream, var_index, var_srcRGB, var_dstRGB, var_srcAlpha, var_dstAlpha);
+			this->glBlendFuncSeparatei(var_index, var_srcRGB, var_dstRGB, var_srcAlpha, var_dstAlpha);
+			SET_LASTCALL("glBlendFuncSeparatei");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glColorMaski: {
+			gfxstream::base::beginTrace("glColorMaski decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glColorMaski truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glColorMaski");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 1) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glColorMaski truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glColorMaski");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLboolean var_r = Unpack<GLboolean,uint8_t>(ptr + curOffset);
+			curOffset += 1;
+			if (packetLen - curOffset < 1) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glColorMaski truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glColorMaski");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLboolean var_g = Unpack<GLboolean,uint8_t>(ptr + curOffset);
+			curOffset += 1;
+			if (packetLen - curOffset < 1) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glColorMaski truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glColorMaski");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLboolean var_b = Unpack<GLboolean,uint8_t>(ptr + curOffset);
+			curOffset += 1;
+			if (packetLen - curOffset < 1) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glColorMaski truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glColorMaski");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLboolean var_a = Unpack<GLboolean,uint8_t>(ptr + curOffset);
+			curOffset += 1;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glColorMaski truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glColorMaski");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glColorMaski: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glColorMaski", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glColorMaski(index:%u r:%d g:%d b:%d a:%d )", stream, var_index, var_r, var_g, var_b, var_a);
+			this->glColorMaski(var_index, var_r, var_g, var_b, var_a);
+			SET_LASTCALL("glColorMaski");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glIsEnabledi: {
+			gfxstream::base::beginTrace("glIsEnabledi decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glIsEnabledi truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glIsEnabledi");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glIsEnabledi truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glIsEnabledi");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glIsEnabledi truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glIsEnabledi");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glIsEnabledi: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = sizeof(GLboolean);
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glIsEnabledi failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glIsEnabledi", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glIsEnabledi(target:0x%08x index:%u )", stream, var_target, var_index);
+			GLboolean function_call_retval = 			this->glIsEnabledi(var_target, var_index);
+			std::memcpy(&tmpBuf[0], &function_call_retval, sizeof(GLboolean));
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glIsEnabledi");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsBaseVertex: {
+			gfxstream::base::beginTrace("glDrawElementsBaseVertex decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertex truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawElementsBaseVertex");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawElementsBaseVertex: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawElementsBaseVertex\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawElementsBaseVertex");
+			}
+			SET_LASTCALL("glDrawElementsBaseVertex");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsBaseVertexOffsetAEMU: {
+			gfxstream::base::beginTrace("glDrawElementsBaseVertexOffsetAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_count = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_offset = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_basevertex = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glDrawElementsBaseVertexOffsetAEMU: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glDrawElementsBaseVertexOffsetAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glDrawElementsBaseVertexOffsetAEMU(mode:0x%08x count:%d type:0x%08x offset:%u basevertex:%d )", stream, var_mode, var_count, var_type, var_offset, var_basevertex);
+			this->glDrawElementsBaseVertexOffsetAEMU(this, var_mode, var_count, var_type, var_offset, var_basevertex);
+			SET_LASTCALL("glDrawElementsBaseVertexOffsetAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsBaseVertexDataAEMU: {
+			gfxstream::base::beginTrace("glDrawElementsBaseVertexDataAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_count = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_data __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_data) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_data(ptr + curOffset + 4, size_data);
+			curOffset += 4 + static_cast<size_t>(size_data);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_datalen = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_basevertex = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glDrawElementsBaseVertexDataAEMU: GL checksumCalculator failure\n");
+			}
+			const bool decoderBuffersAllocated = true && (size_data == 0 || inptr_data.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexDataAEMU failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glDrawElementsBaseVertexDataAEMU");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glDrawElementsBaseVertexDataAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glDrawElementsBaseVertexDataAEMU(mode:0x%08x count:%d type:0x%08x data:%p(%u) datalen:%u basevertex:%d )", stream, var_mode, var_count, var_type, (void*)(inptr_data.get()), size_data, var_datalen, var_basevertex);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glDrawElementsBaseVertexDataAEMU(this, var_mode, var_count, var_type, (void*)(inptr_data.get()), var_datalen, var_basevertex);
+			}
+			SET_LASTCALL("glDrawElementsBaseVertexDataAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawRangeElementsBaseVertex: {
+			gfxstream::base::beginTrace("glDrawRangeElementsBaseVertex decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertex truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertex");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawRangeElementsBaseVertex: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawRangeElementsBaseVertex\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawRangeElementsBaseVertex");
+			}
+			SET_LASTCALL("glDrawRangeElementsBaseVertex");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawRangeElementsBaseVertexOffsetAEMU: {
+			gfxstream::base::beginTrace("glDrawRangeElementsBaseVertexOffsetAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_start = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_end = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_count = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_offset = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_basevertex = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glDrawRangeElementsBaseVertexOffsetAEMU: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glDrawRangeElementsBaseVertexOffsetAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glDrawRangeElementsBaseVertexOffsetAEMU(mode:0x%08x start:%u end:%u count:%d type:0x%08x offset:%u basevertex:%d )", stream, var_mode, var_start, var_end, var_count, var_type, var_offset, var_basevertex);
+			this->glDrawRangeElementsBaseVertexOffsetAEMU(this, var_mode, var_start, var_end, var_count, var_type, var_offset, var_basevertex);
+			SET_LASTCALL("glDrawRangeElementsBaseVertexOffsetAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawRangeElementsBaseVertexDataAEMU: {
+			gfxstream::base::beginTrace("glDrawRangeElementsBaseVertexDataAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_start = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_end = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_count = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_data __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_data) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_data(ptr + curOffset + 4, size_data);
+			curOffset += 4 + static_cast<size_t>(size_data);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_datalen = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_basevertex = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glDrawRangeElementsBaseVertexDataAEMU: GL checksumCalculator failure\n");
+			}
+			const bool decoderBuffersAllocated = true && (size_data == 0 || inptr_data.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexDataAEMU failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glDrawRangeElementsBaseVertexDataAEMU");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glDrawRangeElementsBaseVertexDataAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glDrawRangeElementsBaseVertexDataAEMU(mode:0x%08x start:%u end:%u count:%d type:0x%08x data:%p(%u) datalen:%u basevertex:%d )", stream, var_mode, var_start, var_end, var_count, var_type, (void*)(inptr_data.get()), size_data, var_datalen, var_basevertex);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glDrawRangeElementsBaseVertexDataAEMU(this, var_mode, var_start, var_end, var_count, var_type, (void*)(inptr_data.get()), var_datalen, var_basevertex);
+			}
+			SET_LASTCALL("glDrawRangeElementsBaseVertexDataAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsInstancedBaseVertex: {
+			gfxstream::base::beginTrace("glDrawElementsInstancedBaseVertex decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertex truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertex");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawElementsInstancedBaseVertex: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawElementsInstancedBaseVertex\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawElementsInstancedBaseVertex");
+			}
+			SET_LASTCALL("glDrawElementsInstancedBaseVertex");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsInstancedBaseVertexOffsetAEMU: {
+			gfxstream::base::beginTrace("glDrawElementsInstancedBaseVertexOffsetAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_count = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_offset = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_instancecount = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_basevertex = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOffsetAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOffsetAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glDrawElementsInstancedBaseVertexOffsetAEMU: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glDrawElementsInstancedBaseVertexOffsetAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glDrawElementsInstancedBaseVertexOffsetAEMU(mode:0x%08x count:%d type:0x%08x offset:%u instancecount:%d basevertex:%d )", stream, var_mode, var_count, var_type, var_offset, var_instancecount, var_basevertex);
+			this->glDrawElementsInstancedBaseVertexOffsetAEMU(this, var_mode, var_count, var_type, var_offset, var_instancecount, var_basevertex);
+			SET_LASTCALL("glDrawElementsInstancedBaseVertexOffsetAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsInstancedBaseVertexDataAEMU: {
+			gfxstream::base::beginTrace("glDrawElementsInstancedBaseVertexDataAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_count = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_data __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_data) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_data(ptr + curOffset + 4, size_data);
+			curOffset += 4 + static_cast<size_t>(size_data);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_datalen = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_instancecount = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_basevertex = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glDrawElementsInstancedBaseVertexDataAEMU: GL checksumCalculator failure\n");
+			}
+			const bool decoderBuffersAllocated = true && (size_data == 0 || inptr_data.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexDataAEMU failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glDrawElementsInstancedBaseVertexDataAEMU");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glDrawElementsInstancedBaseVertexDataAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glDrawElementsInstancedBaseVertexDataAEMU(mode:0x%08x count:%d type:0x%08x data:%p(%u) datalen:%u instancecount:%d basevertex:%d )", stream, var_mode, var_count, var_type, (void*)(inptr_data.get()), size_data, var_datalen, var_instancecount, var_basevertex);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glDrawElementsInstancedBaseVertexDataAEMU(this, var_mode, var_count, var_type, (void*)(inptr_data.get()), var_datalen, var_instancecount, var_basevertex);
+			}
+			SET_LASTCALL("glDrawElementsInstancedBaseVertexDataAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glFramebufferTexture: {
+			gfxstream::base::beginTrace("glFramebufferTexture decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glFramebufferTexture truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glFramebufferTexture");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glFramebufferTexture truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glFramebufferTexture");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_attachment = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glFramebufferTexture truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glFramebufferTexture");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_texture = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glFramebufferTexture truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glFramebufferTexture");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_level = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glFramebufferTexture truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glFramebufferTexture");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glFramebufferTexture: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glFramebufferTexture", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glFramebufferTexture(target:0x%08x attachment:0x%08x texture:%u level:%d )", stream, var_target, var_attachment, var_texture, var_level);
+			this->glFramebufferTexture(var_target, var_attachment, var_texture, var_level);
+			SET_LASTCALL("glFramebufferTexture");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glPrimitiveBoundingBox: {
+			gfxstream::base::beginTrace("glPrimitiveBoundingBox decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_minX = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_minY = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_minZ = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_minW = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_maxX = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_maxY = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_maxZ = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_maxW = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPrimitiveBoundingBox truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPrimitiveBoundingBox");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glPrimitiveBoundingBox: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glPrimitiveBoundingBox", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glPrimitiveBoundingBox(minX:%f minY:%f minZ:%f minW:%f maxX:%f maxY:%f maxZ:%f maxW:%f )", stream, var_minX, var_minY, var_minZ, var_minW, var_maxX, var_maxY, var_maxZ, var_maxW);
+			this->glPrimitiveBoundingBox(var_minX, var_minY, var_minZ, var_minW, var_maxX, var_maxY, var_maxZ, var_maxW);
+			SET_LASTCALL("glPrimitiveBoundingBox");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetGraphicsResetStatus: {
+			gfxstream::base::beginTrace("glGetGraphicsResetStatus decode");
+			size_t curOffset = 8;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetGraphicsResetStatus truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetGraphicsResetStatus");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetGraphicsResetStatus: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = sizeof(GLenum);
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetGraphicsResetStatus failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetGraphicsResetStatus", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetGraphicsResetStatus()", stream);
+			GLenum function_call_retval = 			this->glGetGraphicsResetStatus();
+			std::memcpy(&tmpBuf[0], &function_call_retval, sizeof(GLenum));
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetGraphicsResetStatus");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glReadnPixels: {
+			gfxstream::base::beginTrace("glReadnPixels decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_x = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_y = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_width = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_height = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_format = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_bufSize = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_data __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReadnPixels");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glReadnPixels: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_data;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_data(&tmpBuf[0], size_data);
+			const bool decoderBuffersAllocated = true && (size_data == 0 || outptr_data.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReadnPixels failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glReadnPixels");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glReadnPixels", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glReadnPixels(x:%d y:%d width:%d height:%d format:0x%08x type:0x%08x bufSize:%d data:%p(%u) )", stream, var_x, var_y, var_width, var_height, var_format, var_type, var_bufSize, (GLvoid*)(outptr_data.get()), size_data);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glReadnPixels(var_x, var_y, var_width, var_height, var_format, var_type, var_bufSize, (GLvoid*)(outptr_data.get()));
+			outptr_data.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glReadnPixels");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetnUniformfv: {
+			gfxstream::base::beginTrace("glGetnUniformfv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformfv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformfv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_program = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformfv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformfv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_location = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformfv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformfv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_bufSize = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformfv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformfv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformfv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformfv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetnUniformfv: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformfv failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformfv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetnUniformfv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetnUniformfv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetnUniformfv(program:%u location:%d bufSize:%d params:%p(%u) )", stream, var_program, var_location, var_bufSize, (GLfloat*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetnUniformfv(var_program, var_location, var_bufSize, (GLfloat*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetnUniformfv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetnUniformiv: {
+			gfxstream::base::beginTrace("glGetnUniformiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_program = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_location = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_bufSize = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetnUniformiv: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformiv failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetnUniformiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetnUniformiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetnUniformiv(program:%u location:%d bufSize:%d params:%p(%u) )", stream, var_program, var_location, var_bufSize, (GLint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetnUniformiv(var_program, var_location, var_bufSize, (GLint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetnUniformiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetnUniformuiv: {
+			gfxstream::base::beginTrace("glGetnUniformuiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_program = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_location = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_bufSize = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetnUniformuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetnUniformuiv: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformuiv failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetnUniformuiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetnUniformuiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetnUniformuiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetnUniformuiv(program:%u location:%d bufSize:%d params:%p(%u) )", stream, var_program, var_location, var_bufSize, (GLuint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetnUniformuiv(var_program, var_location, var_bufSize, (GLuint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetnUniformuiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMinSampleShading: {
+			gfxstream::base::beginTrace("glMinSampleShading decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMinSampleShading truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMinSampleShading");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_value = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMinSampleShading truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMinSampleShading");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glMinSampleShading: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glMinSampleShading", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glMinSampleShading(value:%f )", stream, var_value);
+			this->glMinSampleShading(var_value);
+			SET_LASTCALL("glMinSampleShading");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glPatchParameteri: {
+			gfxstream::base::beginTrace("glPatchParameteri decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPatchParameteri truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPatchParameteri");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPatchParameteri truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPatchParameteri");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_value = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPatchParameteri truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPatchParameteri");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glPatchParameteri: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glPatchParameteri", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glPatchParameteri(pname:0x%08x value:%d )", stream, var_pname, var_value);
+			this->glPatchParameteri(var_pname, var_value);
+			SET_LASTCALL("glPatchParameteri");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glTexParameterIiv: {
+			gfxstream::base::beginTrace("glTexParameterIiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_params) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_params(ptr + curOffset + 4, size_params);
+			curOffset += 4 + static_cast<size_t>(size_params);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glTexParameterIiv: GL checksumCalculator failure\n");
+			}
+			const bool decoderBuffersAllocated = true && (size_params == 0 || inptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glTexParameterIiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glTexParameterIiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glTexParameterIiv(target:0x%08x pname:0x%08x params:%p(%u) )", stream, var_target, var_pname, (const GLint*)(inptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glTexParameterIiv(var_target, var_pname, (const GLint*)(inptr_params.get()));
+			}
+			SET_LASTCALL("glTexParameterIiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glTexParameterIuiv: {
+			gfxstream::base::beginTrace("glTexParameterIuiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_params) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_params(ptr + curOffset + 4, size_params);
+			curOffset += 4 + static_cast<size_t>(size_params);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glTexParameterIuiv: GL checksumCalculator failure\n");
+			}
+			const bool decoderBuffersAllocated = true && (size_params == 0 || inptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexParameterIuiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glTexParameterIuiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glTexParameterIuiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glTexParameterIuiv(target:0x%08x pname:0x%08x params:%p(%u) )", stream, var_target, var_pname, (const GLuint*)(inptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glTexParameterIuiv(var_target, var_pname, (const GLuint*)(inptr_params.get()));
+			}
+			SET_LASTCALL("glTexParameterIuiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetTexParameterIiv: {
+			gfxstream::base::beginTrace("glGetTexParameterIiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetTexParameterIiv: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIiv failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetTexParameterIiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetTexParameterIiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetTexParameterIiv(target:0x%08x pname:0x%08x params:%p(%u) )", stream, var_target, var_pname, (GLint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetTexParameterIiv(var_target, var_pname, (GLint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetTexParameterIiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetTexParameterIuiv: {
+			gfxstream::base::beginTrace("glGetTexParameterIuiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetTexParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetTexParameterIuiv: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIuiv failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetTexParameterIuiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetTexParameterIuiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetTexParameterIuiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetTexParameterIuiv(target:0x%08x pname:0x%08x params:%p(%u) )", stream, var_target, var_pname, (GLuint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetTexParameterIuiv(var_target, var_pname, (GLuint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetTexParameterIuiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glSamplerParameterIiv: {
+			gfxstream::base::beginTrace("glSamplerParameterIiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_sampler = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_param __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_param) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_param(ptr + curOffset + 4, size_param);
+			curOffset += 4 + static_cast<size_t>(size_param);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glSamplerParameterIiv: GL checksumCalculator failure\n");
+			}
+			const bool decoderBuffersAllocated = true && (size_param == 0 || inptr_param.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glSamplerParameterIiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glSamplerParameterIiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glSamplerParameterIiv(sampler:%u pname:0x%08x param:%p(%u) )", stream, var_sampler, var_pname, (const GLint*)(inptr_param.get()), size_param);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glSamplerParameterIiv(var_sampler, var_pname, (const GLint*)(inptr_param.get()));
+			}
+			SET_LASTCALL("glSamplerParameterIiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glSamplerParameterIuiv: {
+			gfxstream::base::beginTrace("glSamplerParameterIuiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_sampler = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_param __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_param) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_param(ptr + curOffset + 4, size_param);
+			curOffset += 4 + static_cast<size_t>(size_param);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glSamplerParameterIuiv: GL checksumCalculator failure\n");
+			}
+			const bool decoderBuffersAllocated = true && (size_param == 0 || inptr_param.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glSamplerParameterIuiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glSamplerParameterIuiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glSamplerParameterIuiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glSamplerParameterIuiv(sampler:%u pname:0x%08x param:%p(%u) )", stream, var_sampler, var_pname, (const GLuint*)(inptr_param.get()), size_param);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glSamplerParameterIuiv(var_sampler, var_pname, (const GLuint*)(inptr_param.get()));
+			}
+			SET_LASTCALL("glSamplerParameterIuiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetSamplerParameterIiv: {
+			gfxstream::base::beginTrace("glGetSamplerParameterIiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_sampler = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetSamplerParameterIiv: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIiv failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetSamplerParameterIiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetSamplerParameterIiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetSamplerParameterIiv(sampler:%u pname:0x%08x params:%p(%u) )", stream, var_sampler, var_pname, (GLint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetSamplerParameterIiv(var_sampler, var_pname, (GLint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetSamplerParameterIiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetSamplerParameterIuiv: {
+			gfxstream::base::beginTrace("glGetSamplerParameterIuiv decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_sampler = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIuiv truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetSamplerParameterIuiv");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetSamplerParameterIuiv: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIuiv failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetSamplerParameterIuiv failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetSamplerParameterIuiv");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetSamplerParameterIuiv", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetSamplerParameterIuiv(sampler:%u pname:0x%08x params:%p(%u) )", stream, var_sampler, var_pname, (GLuint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetSamplerParameterIuiv(var_sampler, var_pname, (GLuint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetSamplerParameterIuiv");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glTexBuffer: {
+			gfxstream::base::beginTrace("glTexBuffer decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBuffer truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBuffer");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBuffer truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBuffer");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_internalformat = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBuffer truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBuffer");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_buffer = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBuffer truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBuffer");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glTexBuffer: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glTexBuffer", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glTexBuffer(target:0x%08x internalformat:0x%08x buffer:%u )", stream, var_target, var_internalformat, var_buffer);
+			this->glTexBuffer(var_target, var_internalformat, var_buffer);
+			SET_LASTCALL("glTexBuffer");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glTexBufferRange: {
+			gfxstream::base::beginTrace("glTexBufferRange decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBufferRange truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBufferRange");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBufferRange truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBufferRange");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_internalformat = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBufferRange truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBufferRange");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_buffer = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBufferRange truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBufferRange");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLintptr var_offset = Unpack<GLintptr,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBufferRange truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBufferRange");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizeiptr var_size = Unpack<GLsizeiptr,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexBufferRange truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexBufferRange");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glTexBufferRange: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glTexBufferRange", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glTexBufferRange(target:0x%08x internalformat:0x%08x buffer:%u offset:0x%08lx size:0x%08lx )", stream, var_target, var_internalformat, var_buffer, var_offset, var_size);
+			this->glTexBufferRange(var_target, var_internalformat, var_buffer, var_offset, var_size);
+			SET_LASTCALL("glTexBufferRange");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glTexStorage3DMultisample: {
+			gfxstream::base::beginTrace("glTexStorage3DMultisample decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_samples = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_internalformat = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_width = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_height = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_depth = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 1) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLboolean var_fixedsamplelocations = Unpack<GLboolean,uint8_t>(ptr + curOffset);
+			curOffset += 1;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glTexStorage3DMultisample truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glTexStorage3DMultisample");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glTexStorage3DMultisample: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glTexStorage3DMultisample", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glTexStorage3DMultisample(target:0x%08x samples:%d internalformat:0x%08x width:%d height:%d depth:%d fixedsamplelocations:%d )", stream, var_target, var_samples, var_internalformat, var_width, var_height, var_depth, var_fixedsamplelocations);
+			this->glTexStorage3DMultisample(var_target, var_samples, var_internalformat, var_width, var_height, var_depth, var_fixedsamplelocations);
+			SET_LASTCALL("glTexStorage3DMultisample");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsBaseVertexOES: {
+			gfxstream::base::beginTrace("glDrawElementsBaseVertexOES decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexOES truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawElementsBaseVertexOES");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawElementsBaseVertexOES: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawElementsBaseVertexOES\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawElementsBaseVertexOES");
+			}
+			SET_LASTCALL("glDrawElementsBaseVertexOES");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawRangeElementsBaseVertexOES: {
+			gfxstream::base::beginTrace("glDrawRangeElementsBaseVertexOES decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexOES truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexOES");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawRangeElementsBaseVertexOES: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawRangeElementsBaseVertexOES\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawRangeElementsBaseVertexOES");
+			}
+			SET_LASTCALL("glDrawRangeElementsBaseVertexOES");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsInstancedBaseVertexOES: {
+			gfxstream::base::beginTrace("glDrawElementsInstancedBaseVertexOES decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexOES truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexOES");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawElementsInstancedBaseVertexOES: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawElementsInstancedBaseVertexOES\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawElementsInstancedBaseVertexOES");
+			}
+			SET_LASTCALL("glDrawElementsInstancedBaseVertexOES");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsBaseVertexEXT: {
+			gfxstream::base::beginTrace("glDrawElementsBaseVertexEXT decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsBaseVertexEXT truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawElementsBaseVertexEXT");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawElementsBaseVertexEXT: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawElementsBaseVertexEXT\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawElementsBaseVertexEXT");
+			}
+			SET_LASTCALL("glDrawElementsBaseVertexEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawRangeElementsBaseVertexEXT: {
+			gfxstream::base::beginTrace("glDrawRangeElementsBaseVertexEXT decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawRangeElementsBaseVertexEXT truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawRangeElementsBaseVertexEXT");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawRangeElementsBaseVertexEXT: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawRangeElementsBaseVertexEXT\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawRangeElementsBaseVertexEXT");
+			}
+			SET_LASTCALL("glDrawRangeElementsBaseVertexEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glDrawElementsInstancedBaseVertexEXT: {
+			gfxstream::base::beginTrace("glDrawElementsInstancedBaseVertexEXT decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glDrawElementsInstancedBaseVertexEXT truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glDrawElementsInstancedBaseVertexEXT");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glDrawElementsInstancedBaseVertexEXT: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glDrawElementsInstancedBaseVertexEXT\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glDrawElementsInstancedBaseVertexEXT");
+			}
+			SET_LASTCALL("glDrawElementsInstancedBaseVertexEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMultiDrawElementsOffsetEXTAEMU: {
+			gfxstream::base::beginTrace("glMultiDrawElementsOffsetEXTAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_count __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_count) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_count(ptr + curOffset + 4, size_count);
+			curOffset += 4 + static_cast<size_t>(size_count);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_offsets __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_offsets) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_offsets(ptr + curOffset + 4, size_offsets);
+			curOffset += 4 + static_cast<size_t>(size_offsets);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_primcount = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glMultiDrawElementsOffsetEXTAEMU: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (var_primcount >= 0 && static_cast<uint64_t>(var_primcount) * sizeof(GLsizei) <= size_count && static_cast<uint64_t>(var_primcount) * sizeof(GLuint64) <= size_offsets);
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+			}
+			const bool decoderBuffersAllocated = true && (size_count == 0 || inptr_count.get() != nullptr) && (size_offsets == 0 || inptr_offsets.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsOffsetEXTAEMU failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glMultiDrawElementsOffsetEXTAEMU");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glMultiDrawElementsOffsetEXTAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glMultiDrawElementsOffsetEXTAEMU(mode:0x%08x count:%p(%u) type:0x%08x offsets:%p(%u) primcount:%d )", stream, var_mode, (const GLsizei*)(inptr_count.get()), size_count, var_type, (const GLuint64*)(inptr_offsets.get()), size_offsets, var_primcount);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+			} else {
+			this->glMultiDrawElementsOffsetEXTAEMU(this, var_mode, size_count == 0 ? nullptr : (const GLsizei*)(inptr_count.get()), var_type, size_offsets == 0 ? nullptr : (const GLuint64*)(inptr_offsets.get()), var_primcount);
+			}
+			SET_LASTCALL("glMultiDrawElementsOffsetEXTAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMultiDrawElementsBaseVertexEXT: {
+			gfxstream::base::beginTrace("glMultiDrawElementsBaseVertexEXT decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexEXT truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexEXT");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glMultiDrawElementsBaseVertexEXT: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glMultiDrawElementsBaseVertexEXT\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glMultiDrawElementsBaseVertexEXT");
+			}
+			SET_LASTCALL("glMultiDrawElementsBaseVertexEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU: {
+			gfxstream::base::beginTrace("glMultiDrawElementsBaseVertexOffsetEXTAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_count __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_count) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_count(ptr + curOffset + 4, size_count);
+			curOffset += 4 + static_cast<size_t>(size_count);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_offsets __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_offsets) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_offsets(ptr + curOffset + 4, size_offsets);
+			curOffset += 4 + static_cast<size_t>(size_offsets);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_drawcount = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_basevertex __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_basevertex) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_basevertex(ptr + curOffset + 4, size_basevertex);
+			curOffset += 4 + static_cast<size_t>(size_basevertex);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (var_drawcount >= 0 && static_cast<uint64_t>(var_drawcount) * sizeof(GLsizei) <= size_count && static_cast<uint64_t>(var_drawcount) * sizeof(GLuint64) <= size_offsets && static_cast<uint64_t>(var_drawcount) * sizeof(GLint) <= size_basevertex);
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+			}
+			const bool decoderBuffersAllocated = true && (size_count == 0 || inptr_count.get() != nullptr) && (size_offsets == 0 || inptr_offsets.get() != nullptr) && (size_basevertex == 0 || inptr_basevertex.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glMultiDrawElementsBaseVertexOffsetEXTAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glMultiDrawElementsBaseVertexOffsetEXTAEMU(mode:0x%08x count:%p(%u) type:0x%08x offsets:%p(%u) drawcount:%d basevertex:%p(%u) )", stream, var_mode, (const GLsizei*)(inptr_count.get()), size_count, var_type, (const GLuint64*)(inptr_offsets.get()), size_offsets, var_drawcount, (const GLint*)(inptr_basevertex.get()), size_basevertex);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+			} else {
+			this->glMultiDrawElementsBaseVertexOffsetEXTAEMU(this, var_mode, size_count == 0 ? nullptr : (const GLsizei*)(inptr_count.get()), var_type, size_offsets == 0 ? nullptr : (const GLuint64*)(inptr_offsets.get()), var_drawcount, size_basevertex == 0 ? nullptr : (const GLint*)(inptr_basevertex.get()));
+			}
+			SET_LASTCALL("glMultiDrawElementsBaseVertexOffsetEXTAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMultiDrawArraysIndirectEXT: {
+			gfxstream::base::beginTrace("glMultiDrawArraysIndirectEXT decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysIndirectEXT truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glMultiDrawArraysIndirectEXT");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glMultiDrawArraysIndirectEXT: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glMultiDrawArraysIndirectEXT\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glMultiDrawArraysIndirectEXT");
+			}
+			SET_LASTCALL("glMultiDrawArraysIndirectEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMultiDrawArraysIndirectOffsetEXTAEMU: {
+			gfxstream::base::beginTrace("glMultiDrawArraysIndirectOffsetEXTAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_offset = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_drawcount = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_stride = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawArraysIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawArraysIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glMultiDrawArraysIndirectOffsetEXTAEMU: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glMultiDrawArraysIndirectOffsetEXTAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glMultiDrawArraysIndirectOffsetEXTAEMU(mode:0x%08x offset:%u drawcount:%d stride:%d )", stream, var_mode, var_offset, var_drawcount, var_stride);
+			this->glMultiDrawArraysIndirectOffsetEXTAEMU(this, var_mode, var_offset, var_drawcount, var_stride);
+			SET_LASTCALL("glMultiDrawArraysIndirectOffsetEXTAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMultiDrawElementsIndirectEXT: {
+			gfxstream::base::beginTrace("glMultiDrawElementsIndirectEXT decode");
+			if (useChecksum) {
+				if (packetLen - 8 < checksumSize) {
+					GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsIndirectEXT truncated packet "
+						"(packetLen=%u, checksumSize=%zu)\n", packetLen, checksumSize);
+					if (this->onInvalidParam) {
+						this->onInvalidParam(this, "OP_glMultiDrawElementsIndirectEXT");
+					}
+					gfxstream::base::endTrace();
+					break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr,
+					packetLen - checksumSize, ptr + packetLen - checksumSize,
+					checksumSize, "gles2_decoder_context_t::decode, OP_glMultiDrawElementsIndirectEXT: GL checksumCalculator failure\n");
+			}
+			GFXSTREAM_ERROR("gles2_decoder_context_t::decode: rejecting unsupported opcode OP_glMultiDrawElementsIndirectEXT\n");
+			if (this->onUnsupportedOpcode) {
+				this->onUnsupportedOpcode(this, "OP_glMultiDrawElementsIndirectEXT");
+			}
+			SET_LASTCALL("glMultiDrawElementsIndirectEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMultiDrawElementsIndirectOffsetEXTAEMU: {
+			gfxstream::base::beginTrace("glMultiDrawElementsIndirectOffsetEXTAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_type = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_offset = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_drawcount = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_stride = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMultiDrawElementsIndirectOffsetEXTAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMultiDrawElementsIndirectOffsetEXTAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glMultiDrawElementsIndirectOffsetEXTAEMU: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glMultiDrawElementsIndirectOffsetEXTAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glMultiDrawElementsIndirectOffsetEXTAEMU(mode:0x%08x type:0x%08x offset:%u drawcount:%d stride:%d )", stream, var_mode, var_type, var_offset, var_drawcount, var_stride);
+			this->glMultiDrawElementsIndirectOffsetEXTAEMU(this, var_mode, var_type, var_offset, var_drawcount, var_stride);
+			SET_LASTCALL("glMultiDrawElementsIndirectOffsetEXTAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glCopyImageSubDataEXT: {
+			gfxstream::base::beginTrace("glCopyImageSubDataEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_srcName = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_srcTarget = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcLevel = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcX = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcY = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_srcZ = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_dstName = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_dstTarget = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstLevel = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstX = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstY = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLint var_dstZ = Unpack<GLint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_srcWidth = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_srcHeight = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizei var_srcDepth = Unpack<GLsizei,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glCopyImageSubDataEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glCopyImageSubDataEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glCopyImageSubDataEXT: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glCopyImageSubDataEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glCopyImageSubDataEXT(srcName:%u srcTarget:0x%08x srcLevel:%d srcX:%d srcY:%d srcZ:%d dstName:%u dstTarget:0x%08x dstLevel:%d dstX:%d dstY:%d dstZ:%d srcWidth:%d srcHeight:%d srcDepth:%d )", stream, var_srcName, var_srcTarget, var_srcLevel, var_srcX, var_srcY, var_srcZ, var_dstName, var_dstTarget, var_dstLevel, var_dstX, var_dstY, var_dstZ, var_srcWidth, var_srcHeight, var_srcDepth);
+			this->glCopyImageSubDataEXT(var_srcName, var_srcTarget, var_srcLevel, var_srcX, var_srcY, var_srcZ, var_dstName, var_dstTarget, var_dstLevel, var_dstX, var_dstY, var_dstZ, var_srcWidth, var_srcHeight, var_srcDepth);
+			SET_LASTCALL("glCopyImageSubDataEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glMinSampleShadingOES: {
+			gfxstream::base::beginTrace("glMinSampleShadingOES decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMinSampleShadingOES truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMinSampleShadingOES");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLfloat var_value = Unpack<GLfloat,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glMinSampleShadingOES truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glMinSampleShadingOES");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glMinSampleShadingOES: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glMinSampleShadingOES", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glMinSampleShadingOES(value:%f )", stream, var_value);
+			this->glMinSampleShadingOES(var_value);
+			SET_LASTCALL("glMinSampleShadingOES");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glClipControlEXT: {
+			gfxstream::base::beginTrace("glClipControlEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glClipControlEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glClipControlEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_origin = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glClipControlEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glClipControlEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_depth = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glClipControlEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glClipControlEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glClipControlEXT: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glClipControlEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glClipControlEXT(origin:0x%08x depth:0x%08x )", stream, var_origin, var_depth);
+			this->glClipControlEXT(var_origin, var_depth);
+			SET_LASTCALL("glClipControlEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBindFragDataLocationEXT: {
+			gfxstream::base::beginTrace("glBindFragDataLocationEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_program = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_color = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_name __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_name) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_name(ptr + curOffset + 4, size_name);
+			curOffset += 4 + static_cast<size_t>(size_name);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBindFragDataLocationEXT: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (inptr_name.get() != nullptr && size_name > 0 && static_cast<const char*>(inptr_name.get())[size_name - 1] == '\0');
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationEXT invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationEXT");
+				}
+			}
+			const bool decoderBuffersAllocated = true && (size_name == 0 || inptr_name.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glBindFragDataLocationEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBindFragDataLocationEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBindFragDataLocationEXT(program:%u color:%u name:%p(%u) )", stream, var_program, var_color, (const GLchar*)(inptr_name.get()), size_name);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+			} else {
+			this->glBindFragDataLocationEXT(var_program, var_color, (const GLchar*)(inptr_name.get()));
+			}
+			SET_LASTCALL("glBindFragDataLocationEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBindFragDataLocationIndexedEXT: {
+			gfxstream::base::beginTrace("glBindFragDataLocationIndexedEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_program = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_colorNumber = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_index = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_name __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_name) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_name(ptr + curOffset + 4, size_name);
+			curOffset += 4 + static_cast<size_t>(size_name);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBindFragDataLocationIndexedEXT: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (inptr_name.get() != nullptr && size_name > 0 && static_cast<const char*>(inptr_name.get())[size_name - 1] == '\0');
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+			}
+			const bool decoderBuffersAllocated = true && (size_name == 0 || inptr_name.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBindFragDataLocationIndexedEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glBindFragDataLocationIndexedEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBindFragDataLocationIndexedEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBindFragDataLocationIndexedEXT(program:%u colorNumber:%u index:%u name:%p(%u) )", stream, var_program, var_colorNumber, var_index, (const GLchar*)(inptr_name.get()), size_name);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+			} else {
+			this->glBindFragDataLocationIndexedEXT(var_program, var_colorNumber, var_index, (const GLchar*)(inptr_name.get()));
+			}
+			SET_LASTCALL("glBindFragDataLocationIndexedEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetFragDataIndexEXT: {
+			gfxstream::base::beginTrace("glGetFragDataIndexEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetFragDataIndexEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetFragDataIndexEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_program = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetFragDataIndexEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetFragDataIndexEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_name __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_name) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetFragDataIndexEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetFragDataIndexEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_name(ptr + curOffset + 4, size_name);
+			curOffset += 4 + static_cast<size_t>(size_name);
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetFragDataIndexEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetFragDataIndexEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetFragDataIndexEXT: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (inptr_name.get() != nullptr && size_name > 0 && static_cast<const char*>(inptr_name.get())[size_name - 1] == '\0');
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetFragDataIndexEXT invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetFragDataIndexEXT");
+				}
+			}
+			size_t totalTmpSize = sizeof(GLint);
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetFragDataIndexEXT failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			const bool decoderBuffersAllocated = true && (size_name == 0 || inptr_name.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetFragDataIndexEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetFragDataIndexEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetFragDataIndexEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetFragDataIndexEXT(program:%u name:%p(%u) )", stream, var_program, (const GLchar*)(inptr_name.get()), size_name);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+				GLint decoder_check_retval = (-1);
+				std::memcpy(&tmpBuf[0], &decoder_check_retval, sizeof(GLint));
+			} else {
+			GLint function_call_retval = 			this->glGetFragDataIndexEXT(var_program, (const GLchar*)(inptr_name.get()));
+			std::memcpy(&tmpBuf[0], &function_call_retval, sizeof(GLint));
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetFragDataIndexEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glQueryCounterEXT: {
+			gfxstream::base::beginTrace("glQueryCounterEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glQueryCounterEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glQueryCounterEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_id = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glQueryCounterEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glQueryCounterEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glQueryCounterEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glQueryCounterEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glQueryCounterEXT: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glQueryCounterEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glQueryCounterEXT(id:%u target:0x%08x )", stream, var_id, var_target);
+			this->glQueryCounterEXT(var_id, var_target);
+			SET_LASTCALL("glQueryCounterEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetQueryObjectivEXT: {
+			gfxstream::base::beginTrace("glGetQueryObjectivEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_id = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetQueryObjectivEXT: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectivEXT failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectivEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetQueryObjectivEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetQueryObjectivEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetQueryObjectivEXT(id:%u pname:0x%08x params:%p(%u) )", stream, var_id, var_pname, (GLint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetQueryObjectivEXT(var_id, var_pname, (GLint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetQueryObjectivEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetQueryObjectuivEXT: {
+			gfxstream::base::beginTrace("glGetQueryObjectuivEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectuivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectuivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_id = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectuivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectuivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectuivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectuivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectuivEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectuivEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetQueryObjectuivEXT: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectuivEXT failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectuivEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetQueryObjectuivEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetQueryObjectuivEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetQueryObjectuivEXT(id:%u pname:0x%08x params:%p(%u) )", stream, var_id, var_pname, (GLuint*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetQueryObjectuivEXT(var_id, var_pname, (GLuint*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetQueryObjectuivEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetQueryObjecti64vEXT: {
+			gfxstream::base::beginTrace("glGetQueryObjecti64vEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjecti64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjecti64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_id = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjecti64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjecti64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjecti64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjecti64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjecti64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjecti64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetQueryObjecti64vEXT: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjecti64vEXT failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjecti64vEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetQueryObjecti64vEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetQueryObjecti64vEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetQueryObjecti64vEXT(id:%u pname:0x%08x params:%p(%u) )", stream, var_id, var_pname, (GLint64*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetQueryObjecti64vEXT(var_id, var_pname, (GLint64*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetQueryObjecti64vEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glGetQueryObjectui64vEXT: {
+			gfxstream::base::beginTrace("glGetQueryObjectui64vEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectui64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectui64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint var_id = Unpack<GLuint,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectui64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectui64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_pname = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectui64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectui64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_params __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectui64vEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glGetQueryObjectui64vEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glGetQueryObjectui64vEXT: GL checksumCalculator failure\n");
+			}
+			size_t totalTmpSize = size_params;
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectui64vEXT failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_params(&tmpBuf[0], size_params);
+			const bool decoderBuffersAllocated = true && (size_params == 0 || outptr_params.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glGetQueryObjectui64vEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glGetQueryObjectui64vEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glGetQueryObjectui64vEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glGetQueryObjectui64vEXT(id:%u pname:0x%08x params:%p(%u) )", stream, var_id, var_pname, (GLuint64*)(outptr_params.get()), size_params);
+			if (!(decoderBuffersAllocated)) {
+			} else {
+			this->glGetQueryObjectui64vEXT(var_id, var_pname, (GLuint64*)(outptr_params.get()));
+			outptr_params.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glGetQueryObjectui64vEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glPolygonModeNV: {
+			gfxstream::base::beginTrace("glPolygonModeNV decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPolygonModeNV truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPolygonModeNV");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_face = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPolygonModeNV truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPolygonModeNV");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_mode = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glPolygonModeNV truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glPolygonModeNV");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glPolygonModeNV: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glPolygonModeNV", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glPolygonModeNV(face:0x%08x mode:0x%08x )", stream, var_face, var_mode);
+			this->glPolygonModeNV(var_face, var_mode);
+			SET_LASTCALL("glPolygonModeNV");
 			gfxstream::base::endTrace();
 			break;
 		}

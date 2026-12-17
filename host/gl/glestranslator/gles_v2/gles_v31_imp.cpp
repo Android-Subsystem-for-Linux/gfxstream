@@ -63,7 +63,10 @@ GL_APICALL void GL_APIENTRY glGetProgramPipelineiv(GLuint pipeline, GLenum pname
     case GL_ACTIVE_PROGRAM:
     case GL_VERTEX_SHADER:
     case GL_FRAGMENT_SHADER:
-    case GL_COMPUTE_SHADER: {
+    case GL_COMPUTE_SHADER:
+    case GL_GEOMETRY_SHADER:
+    case GL_TESS_CONTROL_SHADER:
+    case GL_TESS_EVALUATION_SHADER: {
         GLint programName = *params;
         GLint localProgramName =
             ctx->shareGroup()->getLocalName(NamedObjectType::SHADER_OR_PROGRAM, programName);

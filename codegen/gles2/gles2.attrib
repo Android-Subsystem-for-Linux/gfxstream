@@ -433,7 +433,11 @@ glDiscardFramebufferEXT
 
 #void glMultiDrawArraysEXT(GLenum mode, const GLint *first, const GLsizei *count, GLsizei primcount)
 glMultiDrawArraysEXT
-    flag unsupported
+    len first (primcount > 0 ? primcount * sizeof(GLint) : 0)
+    var_flag first nullAllowed
+    len count (primcount > 0 ? primcount * sizeof(GLsizei) : 0)
+    var_flag count nullAllowed
+    decoder_check var_primcount >= 0 && static_cast<uint64_t>(var_primcount) * sizeof(GLint) <= size_first && static_cast<uint64_t>(var_primcount) * sizeof(GLsizei) <= size_count
 #void glMultiDrawElementsEXT(GLenum mode, GLsizei *count, GLenum type, const GLvoid* const *indices, GLsizei primcount)
 glMultiDrawElementsEXT
     flag unsupported
@@ -1893,3 +1897,173 @@ glGetProgramResourceIndex
 glGetProgramResourceLocation
     decoder_check inptr_name.get() != nullptr && size_name > 0 && static_cast<const char*>(inptr_name.get())[size_name - 1] == '\0'
     decoder_check_retval -1
+
+# GLES 3.2 core
+glDrawElementsBaseVertex
+    flag unsupported
+
+glDrawElementsBaseVertexOffsetAEMU
+    flag custom_decoder
+    flag not_api
+
+glDrawElementsBaseVertexDataAEMU
+    len data datalen
+    flag custom_decoder
+    flag not_api
+
+glDrawRangeElementsBaseVertex
+    flag unsupported
+
+glDrawRangeElementsBaseVertexOffsetAEMU
+    flag custom_decoder
+    flag not_api
+
+glDrawRangeElementsBaseVertexDataAEMU
+    len data datalen
+    flag custom_decoder
+    flag not_api
+
+glDrawElementsInstancedBaseVertex
+    flag unsupported
+
+glDrawElementsInstancedBaseVertexOffsetAEMU
+    flag custom_decoder
+    flag not_api
+
+glDrawElementsInstancedBaseVertexDataAEMU
+    len data datalen
+    flag custom_decoder
+    flag not_api
+
+glReadnPixels
+    dir data out
+    len data bufSize
+    param_check bufSize if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+
+glGetnUniformfv
+    dir params out
+    len params bufSize
+    param_check bufSize if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+
+glGetnUniformiv
+    dir params out
+    len params bufSize
+    param_check bufSize if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+
+glGetnUniformuiv
+    dir params out
+    len params bufSize
+    param_check bufSize if(bufSize<0){ ctx->setError(GL_INVALID_VALUE); return; }
+
+glTexParameterIiv
+    len params (glUtilsParamSize(pname) * sizeof(GLint))
+
+glTexParameterIuiv
+    len params (glUtilsParamSize(pname) * sizeof(GLuint))
+
+glGetTexParameterIiv
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLint))
+
+glGetTexParameterIuiv
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLuint))
+
+glSamplerParameterIiv
+    len param (glUtilsParamSize(pname) * sizeof(GLint))
+
+glSamplerParameterIuiv
+    len param (glUtilsParamSize(pname) * sizeof(GLuint))
+
+glGetSamplerParameterIiv
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLint))
+
+glGetSamplerParameterIuiv
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLuint))
+
+# GLES 3.x extensions
+glDrawElementsBaseVertexOES
+    flag unsupported
+
+glDrawRangeElementsBaseVertexOES
+    flag unsupported
+
+glDrawElementsInstancedBaseVertexOES
+    flag unsupported
+
+glDrawElementsBaseVertexEXT
+    flag unsupported
+
+glDrawRangeElementsBaseVertexEXT
+    flag unsupported
+
+glDrawElementsInstancedBaseVertexEXT
+    flag unsupported
+
+glMultiDrawElementsOffsetEXTAEMU
+    flag custom_decoder
+    flag not_api
+    len count (primcount > 0 ? primcount * sizeof(GLsizei) : 0)
+    var_flag count nullAllowed
+    len offsets (primcount > 0 ? primcount * sizeof(GLuint64) : 0)
+    var_flag offsets nullAllowed
+    decoder_check var_primcount >= 0 && static_cast<uint64_t>(var_primcount) * sizeof(GLsizei) <= size_count && static_cast<uint64_t>(var_primcount) * sizeof(GLuint64) <= size_offsets
+
+glMultiDrawElementsBaseVertexEXT
+    flag unsupported
+
+glMultiDrawElementsBaseVertexOffsetEXTAEMU
+    flag custom_decoder
+    flag not_api
+    len count (drawcount > 0 ? drawcount * sizeof(GLsizei) : 0)
+    var_flag count nullAllowed
+    len offsets (drawcount > 0 ? drawcount * sizeof(GLuint64) : 0)
+    var_flag offsets nullAllowed
+    len basevertex (drawcount > 0 ? drawcount * sizeof(GLint) : 0)
+    var_flag basevertex nullAllowed
+    decoder_check var_drawcount >= 0 && static_cast<uint64_t>(var_drawcount) * sizeof(GLsizei) <= size_count && static_cast<uint64_t>(var_drawcount) * sizeof(GLuint64) <= size_offsets && static_cast<uint64_t>(var_drawcount) * sizeof(GLint) <= size_basevertex
+
+glMultiDrawArraysIndirectEXT
+    flag unsupported
+
+glMultiDrawArraysIndirectOffsetEXTAEMU
+    flag custom_decoder
+    flag not_api
+
+glMultiDrawElementsIndirectEXT
+    flag unsupported
+
+glMultiDrawElementsIndirectOffsetEXTAEMU
+    flag custom_decoder
+    flag not_api
+
+glBindFragDataLocationEXT
+    len name (strlen(name) + 1)
+    decoder_check inptr_name.get() != nullptr && size_name > 0 && static_cast<const char*>(inptr_name.get())[size_name - 1] == '\0'
+
+glBindFragDataLocationIndexedEXT
+    len name (strlen(name) + 1)
+    decoder_check inptr_name.get() != nullptr && size_name > 0 && static_cast<const char*>(inptr_name.get())[size_name - 1] == '\0'
+
+glGetFragDataIndexEXT
+    len name (strlen(name) + 1)
+    decoder_check inptr_name.get() != nullptr && size_name > 0 && static_cast<const char*>(inptr_name.get())[size_name - 1] == '\0'
+    decoder_check_retval -1
+
+glGetQueryObjectivEXT
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLint))
+
+glGetQueryObjectuivEXT
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLuint))
+
+glGetQueryObjecti64vEXT
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLint64))
+
+glGetQueryObjectui64vEXT
+    dir params out
+    len params (glUtilsParamSize(pname) * sizeof(GLuint64))
