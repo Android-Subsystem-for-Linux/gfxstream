@@ -20,6 +20,7 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 #include <common/framebuffer_data.h>
 #include <common/gles_context.h>
 #include <common/gles_macros.h>
@@ -176,8 +177,12 @@ GLDispatch     GLEScontext::s_glDispatch;
 gfxstream::base::Lock   GLEScontext::s_lock;
 std::string*   GLEScontext::s_glExtensionsGles1 = NULL;
 bool           GLEScontext::s_glExtensionsGles1Initialized = false;
+std::string*   GLEScontext::s_glExtensionsGles30 = NULL;
+bool           GLEScontext::s_glExtensionsGles30Initialized = false;
 std::string*   GLEScontext::s_glExtensionsGles31 = NULL;
 bool           GLEScontext::s_glExtensionsGles31Initialized = false;
+std::string*   GLEScontext::s_glExtensionsGles32 = NULL;
+bool           GLEScontext::s_glExtensionsGles32Initialized = false;
 std::string*   GLEScontext::s_glExtensions = NULL;
 bool           GLEScontext::s_glExtensionsInitialized = false;
 std::string    GLEScontext::s_glVendorGles1;
@@ -186,12 +191,17 @@ std::string    GLEScontext::s_glVersionGles1;
 std::string    GLEScontext::s_glVendorGles31;
 std::string    GLEScontext::s_glRendererGles31;
 std::string    GLEScontext::s_glVersionGles31;
+std::string    GLEScontext::s_glVendorGles32;
+std::string    GLEScontext::s_glRendererGles32;
+std::string    GLEScontext::s_glVersionGles32;
 std::string    GLEScontext::s_glVendor;
 std::string    GLEScontext::s_glRenderer;
 std::string    GLEScontext::s_glVersion;
 GLSupport      GLEScontext::s_glSupport;
 GLSupport      GLEScontext::s_glSupportGles1;
+GLSupport      GLEScontext::s_glSupportGles30;
 GLSupport      GLEScontext::s_glSupportGles31;
+GLSupport      GLEScontext::s_glSupportGles32;
 
 Version::Version(int major,int minor,int release):m_major(major),
                                                   m_minor(minor),
@@ -400,8 +410,14 @@ void GLEScontext::initGlobal(EGLiface* iface) {
     if (!s_glExtensionsGles1) {
         s_glExtensionsGles1 = new std::string();
     }
+    if (!s_glExtensionsGles30) {
+        s_glExtensionsGles30 = new std::string();
+    }
     if (!s_glExtensionsGles31) {
         s_glExtensionsGles31 = new std::string();
+    }
+    if (!s_glExtensionsGles32) {
+        s_glExtensionsGles32 = new std::string();
     }
     s_lock.unlock();
 }
@@ -426,8 +442,10 @@ void GLEScontext::init(bool nativeTextureDecompressionEnabled, bool programBinar
         m_indexedUniformBuffers.resize(getCaps()->maxUniformBufferBindings);
         m_indexedAtomicCounterBuffers.resize(getCaps()->maxAtomicCounterBufferBindings);
         m_indexedShaderStorageBuffers.resize(getCaps()->maxShaderStorageBufferBindings);
-        m_blendStates.resize(getCaps()->ext_GL_EXT_draw_buffers_indexed ? getCaps()->maxDrawBuffers
-                                                                        : 1);
+        const bool indexedBlend =
+            getCaps()->ext_GL_EXT_draw_buffers_indexed ||
+            (m_glesMajorVersion > 3 || (m_glesMajorVersion == 3 && m_glesMinorVersion >= 2));
+        m_blendStates.resize(indexedBlend ? getCaps()->maxDrawBuffers : 1);
     }
 }
 
@@ -828,6 +846,12 @@ void GLEScontext::postLoadRestoreCtx() {
                         break;
                     case TEXTURE_BUFFER:
                         texTarget = GL_TEXTURE_BUFFER;
+                        break;
+                    case TEXTURE_CUBE_MAP_ARRAY:
+                        texTarget = GL_TEXTURE_CUBE_MAP_ARRAY;
+                        break;
+                    case TEXTURE_2D_MULTISAMPLE_ARRAY:
+                        texTarget = GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
                         break;
                     default:
                         fprintf(stderr,
@@ -1573,6 +1597,8 @@ void GLEScontext::setEnable(GLenum item, bool isEnable) {
         case GL_TEXTURE_2D_ARRAY:
         case GL_TEXTURE_2D_MULTISAMPLE:
         case GL_TEXTURE_BUFFER:
+        case GL_TEXTURE_CUBE_MAP_ARRAY:
+        case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
             setTextureEnabled(item,true);
             break;
         case GL_BLEND:
@@ -1605,6 +1631,8 @@ bool GLEScontext::isEnabled(GLenum item) const {
         case GL_TEXTURE_2D_ARRAY:
         case GL_TEXTURE_2D_MULTISAMPLE:
         case GL_TEXTURE_BUFFER:
+        case GL_TEXTURE_CUBE_MAP_ARRAY:
+        case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
             return m_texState[m_activeTexture][GLTextureTargetToLocal(item)].enabled;
         case GL_BLEND:
             return m_blendStates[0].bEnable!=GL_FALSE;
@@ -1791,9 +1819,19 @@ const char* GLEScontext::getExtensionString(bool isGles1) {
         else
             ret="";
     } else {
-        if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
+        if (m_glesMajorVersion == 3 && m_glesMinorVersion >= 2) {
+            if (s_glExtensionsGles32)
+                ret = s_glExtensionsGles32->c_str();
+            else
+                ret = "";
+        } else if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
             if (s_glExtensionsGles31)
                 ret = s_glExtensionsGles31->c_str();
+            else
+                ret = "";
+        } else if (m_glesMajorVersion == 3) {
+            if (s_glExtensionsGles30)
+                ret = s_glExtensionsGles30->c_str();
             else
                 ret = "";
         } else {
@@ -1811,7 +1849,9 @@ const char* GLEScontext::getVendorString(bool isGles1) const {
     if (isGles1) {
         return s_glVendorGles1.c_str();
     } else {
-        if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
+        if (m_glesMajorVersion == 3 && m_glesMinorVersion >= 2) {
+            return s_glVendorGles32.c_str();
+        } else if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
             return s_glVendorGles31.c_str();
         } else {
             return s_glVendor.c_str();
@@ -1823,7 +1863,9 @@ const char* GLEScontext::getRendererString(bool isGles1) const {
     if (isGles1) {
         return s_glRendererGles1.c_str();
     } else {
-        if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
+        if (m_glesMajorVersion == 3 && m_glesMinorVersion >= 2) {
+            return s_glRendererGles32.c_str();
+        } else if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
             return s_glRendererGles31.c_str();
         } else {
             return s_glRenderer.c_str();
@@ -1835,7 +1877,9 @@ const char* GLEScontext::getVersionString(bool isGles1) const {
     if (isGles1) {
         return s_glVersionGles1.c_str();
     } else {
-        if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
+        if (m_glesMajorVersion == 3 && m_glesMinorVersion >= 2) {
+            return s_glVersionGles32.c_str();
+        } else if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
             return s_glVersionGles31.c_str();
         } else {
             return s_glVersion.c_str();
@@ -2044,20 +2088,111 @@ void GLEScontext::initCapsLocked(const GLubyte * extensionString, bool nativeTex
         glSupport.ext_GL_EXT_semaphore = true;
     }
 
-    if (strstr(cstring, "GL_EXT_texture_buffer") != NULL) {
+    const bool isEs30Plus =
+        &glSupport == &s_glSupportGles30 || &glSupport == &s_glSupportGles31 ||
+        &glSupport == &s_glSupportGles32;
+    const bool isEs31Plus =
+        &glSupport == &s_glSupportGles31 || &glSupport == &s_glSupportGles32;
+
+    if (isEs31Plus && strstr(cstring, "GL_EXT_texture_buffer") != NULL) {
         glSupport.ext_GL_EXT_texture_buffer = true;
     }
 
-    if (strstr(cstring, "GL_OES_texture_buffer") != NULL) {
+    if (isEs31Plus && strstr(cstring, "GL_OES_texture_buffer") != NULL) {
         glSupport.ext_GL_OES_texture_buffer = true;
     }
 
-    if (strstr(cstring, "GL_EXT_draw_buffers_indexed") != NULL) {
+    if (isEs30Plus && strstr(cstring, "GL_EXT_draw_buffers_indexed") != NULL) {
         glSupport.ext_GL_EXT_draw_buffers_indexed = true;
     }
 
-    if (strstr(cstring, "GL_EXT_clip_cull_distance") != NULL) {
+    if (isEs30Plus && strstr(cstring, "GL_EXT_clip_cull_distance") != NULL) {
         glSupport.ext_GL_EXT_clip_cull_distance = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_multi_draw_arrays") != NULL ||
+        (s_glDispatch.glDrawArrays != nullptr && s_glDispatch.glDrawElements != nullptr)) {
+        glSupport.ext_GL_EXT_multi_draw_arrays = true;
+    }
+
+    if (isEs31Plus &&
+        (strstr(cstring, "GL_EXT_multi_draw_indirect") != NULL ||
+         (s_glDispatch.glDrawArraysIndirect != nullptr &&
+          s_glDispatch.glDrawElementsIndirect != nullptr))) {
+        glSupport.ext_GL_EXT_multi_draw_indirect = true;
+    }
+
+    if (strstr(cstring, "GL_OES_draw_elements_base_vertex") != NULL ||
+        s_glDispatch.glDrawElementsBaseVertex != nullptr) {
+        glSupport.ext_GL_OES_draw_elements_base_vertex = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_draw_elements_base_vertex") != NULL ||
+        s_glDispatch.glDrawElementsBaseVertex != nullptr) {
+        glSupport.ext_GL_EXT_draw_elements_base_vertex = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_depth_clamp") != NULL ||
+        strstr(cstring, "GL_ARB_depth_clamp") != NULL ||
+        (!isGles2Gles() && !(Version((const char*)glVersion) < Version("3.2")))) {
+        glSupport.ext_GL_EXT_depth_clamp = true;
+    }
+
+    if (isEs30Plus && strstr(cstring, "GL_EXT_sRGB_write_control") != NULL) {
+        glSupport.ext_GL_EXT_sRGB_write_control = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_multisample_compatibility") != NULL) {
+        glSupport.ext_GL_EXT_multisample_compatibility = true;
+    }
+
+    if (isEs30Plus &&
+        (strstr(cstring, "GL_OES_sample_shading") != NULL ||
+         s_glDispatch.glMinSampleShading != nullptr)) {
+        glSupport.ext_GL_OES_sample_shading = true;
+    }
+
+    if (isEs30Plus &&
+        (strstr(cstring, "GL_EXT_copy_image") != NULL ||
+         s_glDispatch.glCopyImageSubData != nullptr)) {
+        glSupport.ext_GL_EXT_copy_image = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_texture_border_clamp") != NULL ||
+        s_glDispatch.glTexParameterIiv != nullptr) {
+        glSupport.ext_GL_EXT_texture_border_clamp = true;
+    }
+
+    if (isEs31Plus && strstr(cstring, "GL_EXT_texture_norm16") != NULL) {
+        glSupport.ext_GL_EXT_texture_norm16 = true;
+    }
+
+    if (isEs30Plus && strstr(cstring, "GL_EXT_texture_query_lod") != NULL) {
+        glSupport.ext_GL_EXT_texture_query_lod = true;
+    }
+
+    if (strstr(cstring, "GL_QCOM_texture_lod_bias") != NULL) {
+        glSupport.ext_GL_QCOM_texture_lod_bias = true;
+    }
+
+    if (strstr(cstring, "GL_NV_polygon_mode") != NULL &&
+        s_glDispatch.glPolygonModeNV != nullptr) {
+        glSupport.ext_GL_NV_polygon_mode = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_clip_control") != NULL &&
+        s_glDispatch.glClipControlEXT != nullptr) {
+        glSupport.ext_GL_EXT_clip_control = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_blend_func_extended") != NULL &&
+        s_glDispatch.glBindFragDataLocationEXT != nullptr) {
+        glSupport.ext_GL_EXT_blend_func_extended = true;
+    }
+
+    if (strstr(cstring, "GL_EXT_disjoint_timer_query") != NULL &&
+        s_glDispatch.glQueryCounterEXT != nullptr) {
+        glSupport.ext_GL_EXT_disjoint_timer_query = true;
     }
 
     // ASTC
@@ -2104,12 +2239,17 @@ void GLEScontext::buildStrings(int major, int minor, const char* baseVendor,
         version = "N/A";
     }
 
+    bool isES32 = major == 3 && minor >= 2;
     bool isES31 = major == 3 && minor == 1;
     bool isES11 = major == 1;
-    std::string& vendorString = isES11 ? s_glVendorGles1 : (isES31? s_glVendorGles31 : s_glVendor);
-    std::string& rendererString = isES11 ? s_glRendererGles1 : (isES31? s_glRendererGles31 : s_glRenderer);
+    std::string& vendorString =
+        isES11 ? s_glVendorGles1 : (isES32 ? s_glVendorGles32 : (isES31 ? s_glVendorGles31 : s_glVendor));
+    std::string& rendererString =
+        isES11 ? s_glRendererGles1
+               : (isES32 ? s_glRendererGles32 : (isES31 ? s_glRendererGles31 : s_glRenderer));
     std::string& versionString =
-        isES11 ? s_glVersionGles1 : (isES31 ? s_glVersionGles31 : s_glVersion);
+        isES11 ? s_glVersionGles1
+               : (isES32 ? s_glVersionGles32 : (isES31 ? s_glVersionGles31 : s_glVersion));
 
     size_t baseVendorLen = strlen(baseVendor);
     vendorString.clear();
@@ -2255,6 +2395,12 @@ TextureTarget GLEScontext::GLTextureTargetToLocal(GLenum target) {
     case GL_TEXTURE_BUFFER:
         value = TEXTURE_BUFFER;
         break;
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+        value = TEXTURE_CUBE_MAP_ARRAY;
+        break;
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        value = TEXTURE_2D_MULTISAMPLE_ARRAY;
+        break;
     }
     return value;
 }
@@ -2301,6 +2447,12 @@ ObjectLocalName GLEScontext::getDefaultTextureName(GLenum target) {
         break;
     case TEXTURE_BUFFER:
         name = INTERNAL_NAME(5);
+        break;
+    case TEXTURE_CUBE_MAP_ARRAY:
+        name = INTERNAL_NAME(6);
+        break;
+    case TEXTURE_2D_MULTISAMPLE_ARRAY:
+        name = INTERNAL_NAME(7);
         break;
     default:
         name = 0;

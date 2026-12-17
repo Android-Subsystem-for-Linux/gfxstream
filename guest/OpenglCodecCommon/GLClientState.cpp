@@ -32,6 +32,7 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 
 using gfxstream::guest::AutoReadLock;
 using gfxstream::guest::AutoWriteLock;
@@ -1449,6 +1450,12 @@ GLenum GLClientState::bindTexture(GLenum target, GLuint texture,
     case GL_TEXTURE_BUFFER_OES:
         m_tex.activeUnit->texture[TEXTURE_BUFFER] = texture;
         break;
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+        m_tex.activeUnit->texture[TEXTURE_CUBE_MAP_ARRAY] = texture;
+        break;
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        m_tex.activeUnit->texture[TEXTURE_2D_MULTISAMPLE_ARRAY] = texture;
+        break;
     }
 
     if (firstUse) {
@@ -1734,6 +1741,10 @@ GLuint GLClientState::getBoundTexture(GLenum target) const
         return m_tex.activeUnit->texture[TEXTURE_2D_MULTISAMPLE];
     case GL_TEXTURE_BUFFER_OES:
         return m_tex.activeUnit->texture[TEXTURE_BUFFER];
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+        return m_tex.activeUnit->texture[TEXTURE_CUBE_MAP_ARRAY];
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        return m_tex.activeUnit->texture[TEXTURE_2D_MULTISAMPLE_ARRAY];
     default:
         return 0;
     }

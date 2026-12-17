@@ -38,6 +38,9 @@ enum class ShaderProgramType : short {
     VERTEX_SHADER,
     FRAGMENT_SHADER,
     COMPUTE_SHADER,
+    GEOMETRY_SHADER,
+    TESS_CONTROL_SHADER,
+    TESS_EVALUATION_SHADER,
 };
 
 //

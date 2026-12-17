@@ -60,6 +60,9 @@ public:
         VERTEX = 0,
         FRAGMENT,
         COMPUTE,
+        GEOMETRY,
+        TESS_CONTROL,
+        TESS_EVALUATION,
         NUM_SHADER_TYPE
     };
     ProgramData(int glesMaj, int glesMin);
