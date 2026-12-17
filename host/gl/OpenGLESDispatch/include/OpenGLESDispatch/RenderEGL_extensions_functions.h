@@ -32,6 +32,7 @@
   X(void, eglBlitFromCurrentReadBufferANDROID, (EGLDisplay display, EGLImageKHR image)) \
   X(void*, eglSetImageFenceANDROID, (EGLDisplay display, EGLImageKHR image)) \
   X(void, eglWaitImageFenceANDROID, (EGLDisplay display, void* fence)) \
+  X(EGLBoolean, eglImportImageFenceFDANDROID, (EGLDisplay display, EGLImageKHR image, EGLint fenceFd)) \
   X(EGLBoolean, eglQueryVulkanInteropSupportANDROID, ()) \
   X(EGLBoolean, eglGetSyncAttribKHR, (EGLDisplay display, EGLSync sync, EGLint attribute, EGLint * value)) \
   X(EGLint, eglDupNativeFenceFDANDROID, (EGLDisplay display, EGLSyncKHR sync)) \
