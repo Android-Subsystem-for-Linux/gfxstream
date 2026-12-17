@@ -649,7 +649,7 @@ static uint64_t createNativeSync_virtioGpu(
         if (close(fd_in)) {
             GFXSTREAM_ERROR("Failed to close imported fd. original: %d errno %d", fd_in, errno);
         }
-    } else if (fd_in < 0 && thread_handle == 1ULL) {
+    } else if (type == EGL_SYNC_NATIVE_FENCE_ANDROID && fd_in < 0 && thread_handle == 1ULL) {
         // Host exported a real kernel sync_file FD into ExternalObjectManager;
         // acquire it directly with kShareableOut (zero SyncThread/eventfd hop).
         struct VirtGpuExecBuffer exec = {};
@@ -2478,7 +2478,7 @@ EGLSyncKHR eglCreateSyncKHR(EGLDisplay dpy, EGLenum type,
         }
     } else {
         syncRes->type = EGL_SYNC_FENCE_KHR;
-        syncRes->android_native_fence_fd = rcEnc->hasVirtioGpuNativeSync() ? newFenceFd : -1;
+        syncRes->android_native_fence_fd = -1;
         if (!rcEnc->hasNativeSync() && !rcEnc->hasVirtioGpuNativeSync()) {
             syncRes->status = EGL_SIGNALED_KHR;
         }
