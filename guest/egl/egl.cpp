@@ -2531,11 +2531,7 @@ EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
     if (sync) {
         DEFINE_HOST_CONNECTION;
         if (rcEnc && (rcEnc->hasVirtioGpuNativeSync() || rcEnc->hasNativeSync())) {
-            if (rcEnc->hasAsyncFrameCommands()) {
-                rcEnc->rcDestroySyncKHRAsync(rcEnc, sync->handle);
-            } else {
-                rcEnc->rcDestroySyncKHR(rcEnc, sync->handle);
-            }
+            rcEnc->rcDestroySyncKHRAsync(rcEnc, sync->handle);
         }
         delete sync;
     }
