@@ -21,6 +21,15 @@
 #include "OpenGLESDispatch/EGLDispatch.h"
 #include "OpenGLESDispatch/GLESv1Dispatch.h"
 #include "gfxstream/common/logging.h"
+#ifdef __ANDROID__
+#include <unistd.h>
+
+#include "OpenGLESDispatch/DispatchTables.h"
+#include "color_buffer_gl.h"
+#ifndef EGL_SYNC_NATIVE_FENCE_ANDROID
+#define EGL_SYNC_NATIVE_FENCE_ANDROID 0x3144
+#endif
+#endif
 
 namespace gfxstream {
 namespace host {
@@ -94,10 +103,101 @@ EmulatedEglContext::EmulatedEglContext(EGLDisplay display,
         mContextData() { }
 
 EmulatedEglContext::~EmulatedEglContext() {
+#ifdef __ANDROID__
+    for (auto& slot : mTrackedVideoSlots) {
+        if (slot) {
+            slot->pendingReaders.fetch_sub(1, std::memory_order_acq_rel);
+        }
+    }
+    mTrackedVideoSlots.clear();
+#endif
     if (mContext != EGL_NO_CONTEXT) {
         s_egl.eglDestroyContext(mDisplay, mContext);
     }
 }
+
+#ifdef __ANDROID__
+void EmulatedEglContext::trackPooledVideoSlot(std::shared_ptr<PooledRgbaSlot> slot) {
+    if (!slot) {
+        return;
+    }
+    for (const auto& existing : mTrackedVideoSlots) {
+        if (existing.get() == slot.get()) {
+            return;
+        }
+    }
+    slot->pendingReaders.fetch_add(1, std::memory_order_acq_rel);
+    mTrackedVideoSlots.push_back(std::move(slot));
+}
+
+void EmulatedEglContext::flushTrackedVideoSlots(bool isFinish, int existingNativeFenceFd) {
+    if (mTrackedVideoSlots.empty()) {
+        return;
+    }
+
+    int fenceFd = -1;
+    if (!isFinish) {
+        if (existingNativeFenceFd >= 0) {
+            fenceFd = dup(existingNativeFenceFd);
+        }
+        if (fenceFd < 0 && s_egl.eglCreateSyncKHR && s_egl.eglDupNativeFenceFDANDROID &&
+            s_egl.eglDestroySyncKHR) {
+            EGLSyncKHR sync =
+                s_egl.eglCreateSyncKHR(mDisplay, EGL_SYNC_NATIVE_FENCE_ANDROID, nullptr);
+            if (sync != EGL_NO_SYNC_KHR) {
+                if (mVersion > GLESApi_CM) {
+                    s_gles2.glFlush();
+                } else {
+                    s_gles1.glFlush();
+                }
+                fenceFd = s_egl.eglDupNativeFenceFDANDROID(mDisplay, sync);
+                s_egl.eglDestroySyncKHR(mDisplay, sync);
+            }
+        }
+        if (fenceFd < 0) {
+            if (mVersion > GLESApi_CM) {
+                s_gles2.glFinish();
+            } else {
+                s_gles1.glFinish();
+            }
+        }
+    }
+
+    size_t writeIdx = 0;
+    for (size_t i = 0; i < mTrackedVideoSlots.size(); ++i) {
+        auto& slot = mTrackedVideoSlots[i];
+        if (!slot) {
+            continue;
+        }
+        if (fenceFd >= 0) {
+            const int dupFd = dup(fenceFd);
+            if (dupFd >= 0) {
+                slot->recordReadFence(dupFd);
+            } else {
+                if (mVersion > GLESApi_CM) {
+                    s_gles2.glFinish();
+                } else {
+                    s_gles1.glFinish();
+                }
+            }
+        }
+        if (!slot->colorBufferAlive.load(std::memory_order_acquire)) {
+            slot->pendingReaders.fetch_sub(1, std::memory_order_acq_rel);
+            slot.reset();
+        } else {
+            if (writeIdx != i) {
+                mTrackedVideoSlots[writeIdx] = std::move(slot);
+            }
+            ++writeIdx;
+        }
+    }
+    mTrackedVideoSlots.resize(writeIdx);
+
+    if (fenceFd >= 0) {
+        close(fenceFd);
+    }
+}
+#endif
 
 void EmulatedEglContext::onSave(gfxstream::Stream* stream) {
     stream->putBe32(mHndl);

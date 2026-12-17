@@ -138,6 +138,7 @@ struct ExternalAhbInfo {
 };
 
 using ExternalAhbResolver = bool (*)(void* opaque, uint32_t handle, ExternalAhbInfo* out);
+using ExternalAhbReleaseFenceCallback = void (*)(void* opaque, uint32_t handle, int fenceFd);
 
 class ExternalObjectManager {
    public:
@@ -147,6 +148,8 @@ class ExternalObjectManager {
 
     void setExternalAhbResolver(ExternalAhbResolver resolver, void* opaque);
     bool resolveExternalAhb(uint32_t handle, ExternalAhbInfo* out);
+    void setExternalAhbReleaseFenceCallback(ExternalAhbReleaseFenceCallback callback, void* opaque);
+    void notifyExternalAhbReleaseFence(uint32_t handle, int fenceFd);
 
     void addMapping(uint32_t ctx_id, uint64_t blobId, void* addr, uint32_t caching);
     std::optional<HostMemInfo> removeMapping(uint32_t ctx_id, uint64_t blobId);
@@ -186,6 +189,8 @@ class ExternalObjectManager {
 
     ExternalAhbResolver mExternalAhbResolver GUARDED_BY(mMutex) = nullptr;
     void* mExternalAhbResolverOpaque GUARDED_BY(mMutex) = nullptr;
+    ExternalAhbReleaseFenceCallback mExternalAhbReleaseFenceCallback GUARDED_BY(mMutex) = nullptr;
+    void* mExternalAhbReleaseFenceOpaque GUARDED_BY(mMutex) = nullptr;
 
     DISALLOW_COPY_ASSIGN_AND_MOVE(ExternalObjectManager);
 };
