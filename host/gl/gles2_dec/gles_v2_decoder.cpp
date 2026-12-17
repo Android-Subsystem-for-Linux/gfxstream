@@ -207,6 +207,17 @@ int GLESv2Decoder::initGL(get_proc_func_t getProcFunc, void *getProcFuncData)
     glDrawElementsIndirectDataAEMU = s_glDrawElementsIndirectDataAEMU;
     glDrawElementsIndirectOffsetAEMU = s_glDrawElementsIndirectOffsetAEMU;
 
+    glDrawElementsBaseVertexOffsetAEMU = s_glDrawElementsBaseVertexOffsetAEMU;
+    glDrawElementsBaseVertexDataAEMU = s_glDrawElementsBaseVertexDataAEMU;
+    glDrawRangeElementsBaseVertexOffsetAEMU = s_glDrawRangeElementsBaseVertexOffsetAEMU;
+    glDrawRangeElementsBaseVertexDataAEMU = s_glDrawRangeElementsBaseVertexDataAEMU;
+    glDrawElementsInstancedBaseVertexOffsetAEMU = s_glDrawElementsInstancedBaseVertexOffsetAEMU;
+    glDrawElementsInstancedBaseVertexDataAEMU = s_glDrawElementsInstancedBaseVertexDataAEMU;
+    glMultiDrawElementsOffsetEXTAEMU = s_glMultiDrawElementsOffsetEXTAEMU;
+    glMultiDrawElementsBaseVertexOffsetEXTAEMU = s_glMultiDrawElementsBaseVertexOffsetEXTAEMU;
+    glMultiDrawArraysIndirectOffsetEXTAEMU = s_glMultiDrawArraysIndirectOffsetEXTAEMU;
+    glMultiDrawElementsIndirectOffsetEXTAEMU = s_glMultiDrawElementsIndirectOffsetEXTAEMU;
+
     glFenceSyncAEMU = s_glFenceSyncAEMU;
     glClientWaitSyncAEMU = s_glClientWaitSyncAEMU;
     glWaitSyncAEMU = s_glWaitSyncAEMU;
@@ -865,6 +876,162 @@ void GLESv2Decoder::s_glDrawElementsIndirectDataAEMU(void* self, GLenum mode, GL
 void GLESv2Decoder::s_glDrawElementsIndirectOffsetAEMU(void* self, GLenum mode, GLenum type, GLuint offset) {
     GLESv2Decoder *ctx = (GLESv2Decoder *)self;
     ctx->glDrawElementsIndirect(mode, type, SafePointerFromUInt(offset));
+}
+
+void GLESv2Decoder::s_glDrawElementsBaseVertexOffsetAEMU(void* self, GLenum mode, GLsizei count,
+                                                         GLenum type, GLuint offset,
+                                                         GLint basevertex) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    ctx->glDrawElementsBaseVertex(mode, count, type, SafePointerFromUInt(offset), basevertex);
+}
+
+void GLESv2Decoder::s_glDrawElementsBaseVertexDataAEMU(void* self, GLenum mode, GLsizei count,
+                                                       GLenum type, void* data, GLuint datalen,
+                                                       GLint basevertex) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    size_t bpv = sDrawElementsBytesPerIndex(type);
+    if (count > 0 && bpv > 0 &&
+        (static_cast<uint64_t>(count) * bpv > static_cast<uint64_t>(datalen) || data == nullptr)) {
+        fprintf(stderr, "%s: dropping draw call: count=%d, bpv=%zu exceeds datalen=%u or data is null\n",
+                __func__, count, bpv, datalen);
+        return;
+    }
+    ctx->glDrawElementsBaseVertex(mode, count, type, data, basevertex);
+}
+
+void GLESv2Decoder::s_glDrawRangeElementsBaseVertexOffsetAEMU(void* self, GLenum mode, GLuint start,
+                                                              GLuint end, GLsizei count,
+                                                              GLenum type, GLuint offset,
+                                                              GLint basevertex) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    ctx->glDrawRangeElementsBaseVertex(mode, start, end, count, type, SafePointerFromUInt(offset),
+                                       basevertex);
+}
+
+void GLESv2Decoder::s_glDrawRangeElementsBaseVertexDataAEMU(void* self, GLenum mode, GLuint start,
+                                                            GLuint end, GLsizei count, GLenum type,
+                                                            void* data, GLuint datalen,
+                                                            GLint basevertex) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    size_t bpv = sDrawElementsBytesPerIndex(type);
+    if (count > 0 && bpv > 0 &&
+        (static_cast<uint64_t>(count) * bpv > static_cast<uint64_t>(datalen) || data == nullptr)) {
+        fprintf(stderr, "%s: dropping draw call: count=%d, bpv=%zu exceeds datalen=%u or data is null\n",
+                __func__, count, bpv, datalen);
+        return;
+    }
+    ctx->glDrawRangeElementsBaseVertex(mode, start, end, count, type, data, basevertex);
+}
+
+void GLESv2Decoder::s_glDrawElementsInstancedBaseVertexOffsetAEMU(void* self, GLenum mode,
+                                                                  GLsizei count, GLenum type,
+                                                                  GLuint offset,
+                                                                  GLsizei instancecount,
+                                                                  GLint basevertex) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    ctx->glDrawElementsInstancedBaseVertex(mode, count, type, SafePointerFromUInt(offset),
+                                           instancecount, basevertex);
+}
+
+void GLESv2Decoder::s_glDrawElementsInstancedBaseVertexDataAEMU(void* self, GLenum mode,
+                                                                GLsizei count, GLenum type,
+                                                                void* data, GLuint datalen,
+                                                                GLsizei instancecount,
+                                                                GLint basevertex) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    size_t bpv = sDrawElementsBytesPerIndex(type);
+    if (count > 0 && bpv > 0 &&
+        (static_cast<uint64_t>(count) * bpv > static_cast<uint64_t>(datalen) || data == nullptr)) {
+        fprintf(stderr, "%s: dropping draw call: count=%d, bpv=%zu exceeds datalen=%u or data is null\n",
+                __func__, count, bpv, datalen);
+        return;
+    }
+    ctx->glDrawElementsInstancedBaseVertex(mode, count, type, data, instancecount, basevertex);
+}
+
+void GLESv2Decoder::s_glMultiDrawElementsOffsetEXTAEMU(void* self, GLenum mode,
+                                                       const GLsizei* count, GLenum type,
+                                                       const GLuint64* offsets, GLsizei primcount) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    if (primcount < 0) {
+        ctx->setGLerror(GL_INVALID_VALUE);
+        return;
+    }
+    if (primcount == 0) {
+        return;
+    }
+    if (!count || !offsets) {
+        ctx->setGLerror(GL_INVALID_VALUE);
+        return;
+    }
+    GLint ibo = 0;
+    ctx->glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &ibo);
+    if (ibo == 0) {
+        ctx->setGLerror(GL_INVALID_OPERATION);
+        return;
+    }
+    constexpr GLsizei kStackCount = 64;
+    const void* stackPtrs[kStackCount];
+    std::vector<const void*> heapPtrs;
+    const void** ptrs = stackPtrs;
+    if (primcount > kStackCount) {
+        heapPtrs.resize(static_cast<size_t>(primcount));
+        ptrs = heapPtrs.data();
+    }
+    for (GLsizei i = 0; i < primcount; ++i) {
+        ptrs[i] = reinterpret_cast<const void*>(static_cast<uintptr_t>(offsets[i]));
+    }
+    ctx->glMultiDrawElementsEXT(mode, count, type, ptrs, primcount);
+}
+
+void GLESv2Decoder::s_glMultiDrawElementsBaseVertexOffsetEXTAEMU(void* self, GLenum mode,
+                                                                 const GLsizei* count, GLenum type,
+                                                                 const GLuint64* offsets,
+                                                                 GLsizei drawcount,
+                                                                 const GLint* basevertex) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    if (drawcount < 0) {
+        ctx->setGLerror(GL_INVALID_VALUE);
+        return;
+    }
+    if (drawcount == 0) {
+        return;
+    }
+    if (!count || !offsets || !basevertex) {
+        ctx->setGLerror(GL_INVALID_VALUE);
+        return;
+    }
+    GLint ibo = 0;
+    ctx->glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &ibo);
+    if (ibo == 0) {
+        ctx->setGLerror(GL_INVALID_OPERATION);
+        return;
+    }
+    constexpr GLsizei kStackCount = 64;
+    const void* stackPtrs[kStackCount];
+    std::vector<const void*> heapPtrs;
+    const void** ptrs = stackPtrs;
+    if (drawcount > kStackCount) {
+        heapPtrs.resize(static_cast<size_t>(drawcount));
+        ptrs = heapPtrs.data();
+    }
+    for (GLsizei i = 0; i < drawcount; ++i) {
+        ptrs[i] = reinterpret_cast<const void*>(static_cast<uintptr_t>(offsets[i]));
+    }
+    ctx->glMultiDrawElementsBaseVertexEXT(mode, count, type, ptrs, drawcount, basevertex);
+}
+
+void GLESv2Decoder::s_glMultiDrawArraysIndirectOffsetEXTAEMU(void* self, GLenum mode, GLuint offset,
+                                                             GLsizei drawcount, GLsizei stride) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    ctx->glMultiDrawArraysIndirectEXT(mode, SafePointerFromUInt(offset), drawcount, stride);
+}
+
+void GLESv2Decoder::s_glMultiDrawElementsIndirectOffsetEXTAEMU(void* self, GLenum mode, GLenum type,
+                                                               GLuint offset, GLsizei drawcount,
+                                                               GLsizei stride) {
+    GLESv2Decoder* ctx = (GLESv2Decoder*)self;
+    ctx->glMultiDrawElementsIndirectEXT(mode, type, SafePointerFromUInt(offset), drawcount, stride);
 }
 
 uint64_t GLESv2Decoder::s_glFenceSyncAEMU(void* self, GLenum condition, GLbitfield flags) {

@@ -1874,7 +1874,7 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
         rcMajorVersion = 4;
     }
     if (majorVersion == 3 && minorVersion == 2) {
-        rcMajorVersion = 4;
+        rcMajorVersion = 5;
     }
     const uint32_t configIndex = noConfig
             ? kNoConfigContextIndex

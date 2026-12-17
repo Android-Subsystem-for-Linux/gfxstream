@@ -34,6 +34,29 @@
   X(void, glBlendFuncSeparateiEXT, (GLuint buf, GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha, GLenum dstAlpha), (buf, srcRGB, dstRGB, srcAlpha, dstAlpha)) \
   X(void, glColorMaskiEXT, (GLuint buf, GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha), (buf, red, green, blue, alpha)) \
   X(GLboolean, glIsEnablediEXT, (GLenum cap, GLuint index), (cap, index)) \
+  X(void, glDrawElementsBaseVertexOES, (GLenum mode, GLsizei count, GLenum type, const void * indices, GLint basevertex), (mode, count, type, indices, basevertex)) \
+  X(void, glDrawRangeElementsBaseVertexOES, (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void * indices, GLint basevertex), (mode, start, end, count, type, indices, basevertex)) \
+  X(void, glDrawElementsInstancedBaseVertexOES, (GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount, GLint basevertex), (mode, count, type, indices, instancecount, basevertex)) \
+  X(void, glDrawElementsBaseVertexEXT, (GLenum mode, GLsizei count, GLenum type, const void * indices, GLint basevertex), (mode, count, type, indices, basevertex)) \
+  X(void, glDrawRangeElementsBaseVertexEXT, (GLenum mode, GLuint start, GLuint end, GLsizei count, GLenum type, const void * indices, GLint basevertex), (mode, start, end, count, type, indices, basevertex)) \
+  X(void, glDrawElementsInstancedBaseVertexEXT, (GLenum mode, GLsizei count, GLenum type, const void * indices, GLsizei instancecount, GLint basevertex), (mode, count, type, indices, instancecount, basevertex)) \
+  X(void, glMultiDrawArraysEXT, (GLenum mode, const GLint * first, const GLsizei * count, GLsizei primcount), (mode, first, count, primcount)) \
+  X(void, glMultiDrawElementsEXT, (GLenum mode, const GLsizei * count, GLenum type, const void *const* indices, GLsizei primcount), (mode, count, type, indices, primcount)) \
+  X(void, glMultiDrawElementsBaseVertexEXT, (GLenum mode, const GLsizei * count, GLenum type, const void *const* indices, GLsizei drawcount, const GLint * basevertex), (mode, count, type, indices, drawcount, basevertex)) \
+  X(void, glMultiDrawArraysIndirectEXT, (GLenum mode, const void * indirect, GLsizei drawcount, GLsizei stride), (mode, indirect, drawcount, stride)) \
+  X(void, glMultiDrawElementsIndirectEXT, (GLenum mode, GLenum type, const void * indirect, GLsizei drawcount, GLsizei stride), (mode, type, indirect, drawcount, stride)) \
+  X(void, glCopyImageSubDataEXT, (GLuint srcName, GLenum srcTarget, GLint srcLevel, GLint srcX, GLint srcY, GLint srcZ, GLuint dstName, GLenum dstTarget, GLint dstLevel, GLint dstX, GLint dstY, GLint dstZ, GLsizei srcWidth, GLsizei srcHeight, GLsizei srcDepth), (srcName, srcTarget, srcLevel, srcX, srcY, srcZ, dstName, dstTarget, dstLevel, dstX, dstY, dstZ, srcWidth, srcHeight, srcDepth)) \
+  X(void, glMinSampleShadingOES, (GLfloat value), (value)) \
+  X(void, glClipControlEXT, (GLenum origin, GLenum depth), (origin, depth)) \
+  X(void, glBindFragDataLocationEXT, (GLuint program, GLuint color, const GLchar * name), (program, color, name)) \
+  X(void, glBindFragDataLocationIndexedEXT, (GLuint program, GLuint colorNumber, GLuint index, const GLchar * name), (program, colorNumber, index, name)) \
+  X(GLint, glGetFragDataIndexEXT, (GLuint program, const GLchar * name), (program, name)) \
+  X(void, glQueryCounterEXT, (GLuint id, GLenum target), (id, target)) \
+  X(void, glGetQueryObjectivEXT, (GLuint id, GLenum pname, GLint * params), (id, pname, params)) \
+  X(void, glGetQueryObjectuivEXT, (GLuint id, GLenum pname, GLuint * params), (id, pname, params)) \
+  X(void, glGetQueryObjecti64vEXT, (GLuint id, GLenum pname, GLint64 * params), (id, pname, params)) \
+  X(void, glGetQueryObjectui64vEXT, (GLuint id, GLenum pname, GLuint64 * params), (id, pname, params)) \
+  X(void, glPolygonModeNV, (GLenum face, GLenum mode), (face, mode)) \
 
 
 #endif  // GLES3_EXTENSIONS_FUNCTIONS_H

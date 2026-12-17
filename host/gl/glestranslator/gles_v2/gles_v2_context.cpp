@@ -536,7 +536,8 @@ void GLESv2Context::drawWithEmulations(
     const GLvoid* indices,
     GLsizei primcount,
     GLuint start,
-    GLuint end) {
+    GLuint end,
+    GLint basevertex) {
 
     if (getMajorVersion() < 3) {
         drawValidate();
@@ -660,6 +661,33 @@ void GLESv2Context::drawWithEmulations(
         case DrawCallCmd::RangeElements:
             s_glDispatch.glDrawRangeElements(mode, start, end, count, type,
                                              indicesOrOffset);
+            break;
+        case DrawCallCmd::ElementsBaseVertex:
+            if (s_glDispatch.glDrawElementsBaseVertex) {
+                s_glDispatch.glDrawElementsBaseVertex(mode, count, type, indicesOrOffset, basevertex);
+            } else if (s_glDispatch.glDrawElementsBaseVertexEXT) {
+                s_glDispatch.glDrawElementsBaseVertexEXT(mode, count, type, indicesOrOffset, basevertex);
+            } else if (s_glDispatch.glDrawElementsBaseVertexOES) {
+                s_glDispatch.glDrawElementsBaseVertexOES(mode, count, type, indicesOrOffset, basevertex);
+            }
+            break;
+        case DrawCallCmd::ElementsInstancedBaseVertex:
+            if (s_glDispatch.glDrawElementsInstancedBaseVertex) {
+                s_glDispatch.glDrawElementsInstancedBaseVertex(mode, count, type, indicesOrOffset, primcount, basevertex);
+            } else if (s_glDispatch.glDrawElementsInstancedBaseVertexEXT) {
+                s_glDispatch.glDrawElementsInstancedBaseVertexEXT(mode, count, type, indicesOrOffset, primcount, basevertex);
+            } else if (s_glDispatch.glDrawElementsInstancedBaseVertexOES) {
+                s_glDispatch.glDrawElementsInstancedBaseVertexOES(mode, count, type, indicesOrOffset, primcount, basevertex);
+            }
+            break;
+        case DrawCallCmd::RangeElementsBaseVertex:
+            if (s_glDispatch.glDrawRangeElementsBaseVertex) {
+                s_glDispatch.glDrawRangeElementsBaseVertex(mode, start, end, count, type, indicesOrOffset, basevertex);
+            } else if (s_glDispatch.glDrawRangeElementsBaseVertexEXT) {
+                s_glDispatch.glDrawRangeElementsBaseVertexEXT(mode, start, end, count, type, indicesOrOffset, basevertex);
+            } else if (s_glDispatch.glDrawRangeElementsBaseVertexOES) {
+                s_glDispatch.glDrawRangeElementsBaseVertexOES(mode, start, end, count, type, indicesOrOffset, basevertex);
+            }
             break;
         case DrawCallCmd::Arrays:
             s_glDispatch.glDrawArrays(mode, first, count);
@@ -859,18 +887,81 @@ static void InitExtensionString(GLSupport& glSupport, std::string& ext) {
     if (glSupport.ext_GL_EXT_clip_cull_distance) {
         ext += "GL_EXT_clip_cull_distance ";
     }
+    if (glSupport.ext_GL_EXT_multi_draw_arrays) {
+        ext += "GL_EXT_multi_draw_arrays ";
+    }
+    if (glSupport.ext_GL_EXT_multi_draw_indirect) {
+        ext += "GL_EXT_multi_draw_indirect ";
+    }
+    if (glSupport.ext_GL_OES_draw_elements_base_vertex) {
+        ext += "GL_OES_draw_elements_base_vertex ";
+    }
+    if (glSupport.ext_GL_EXT_draw_elements_base_vertex) {
+        ext += "GL_EXT_draw_elements_base_vertex ";
+    }
+    if (glSupport.ext_GL_EXT_depth_clamp) {
+        ext += "GL_EXT_depth_clamp ";
+    }
+    if (glSupport.ext_GL_EXT_sRGB_write_control) {
+        ext += "GL_EXT_sRGB_write_control ";
+    }
+    if (glSupport.ext_GL_EXT_multisample_compatibility) {
+        ext += "GL_EXT_multisample_compatibility ";
+    }
+    if (glSupport.ext_GL_OES_sample_shading) {
+        ext += "GL_OES_sample_shading ";
+    }
+    if (glSupport.ext_GL_EXT_copy_image) {
+        ext += "GL_EXT_copy_image ";
+    }
+    if (glSupport.ext_GL_EXT_texture_border_clamp) {
+        ext += "GL_EXT_texture_border_clamp ";
+    }
+    if (glSupport.ext_GL_EXT_texture_norm16) {
+        ext += "GL_EXT_texture_norm16 ";
+    }
+    if (glSupport.ext_GL_EXT_texture_query_lod) {
+        ext += "GL_EXT_texture_query_lod ";
+    }
+    if (glSupport.ext_GL_QCOM_texture_lod_bias) {
+        ext += "GL_QCOM_texture_lod_bias ";
+    }
+    if (glSupport.ext_GL_NV_polygon_mode) {
+        ext += "GL_NV_polygon_mode ";
+    }
+    if (glSupport.ext_GL_EXT_clip_control) {
+        ext += "GL_EXT_clip_control ";
+    }
+    if (glSupport.ext_GL_EXT_blend_func_extended) {
+        ext += "GL_EXT_blend_func_extended ";
+    }
+    if (glSupport.ext_GL_EXT_disjoint_timer_query) {
+        ext += "GL_EXT_disjoint_timer_query ";
+    }
     if (glSupport.ext_GL_KHR_texture_compression_astc_ldr && glSupport.hasAstcSupport) {
         ext += "GL_KHR_texture_compression_astc_ldr ";
     }
 }
 
 void GLESv2Context::initExtensionString() {
-    if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
+    if (m_glesMajorVersion == 3 && m_glesMinorVersion >= 2) {
+        if (s_glExtensionsGles32Initialized) return;
+        initCapsLocked((const GLubyte*)getHostExtensionsString(&s_glDispatch).c_str(),
+                       m_nativeTextureDecompressionEnabled, s_glSupportGles32);
+        InitExtensionString(s_glSupportGles32, *s_glExtensionsGles32);
+        s_glExtensionsGles32Initialized = true;
+    } else if (m_glesMajorVersion == 3 && m_glesMinorVersion == 1) {
         if (s_glExtensionsGles31Initialized) return;
         initCapsLocked((const GLubyte*)getHostExtensionsString(&s_glDispatch).c_str(),
                        m_nativeTextureDecompressionEnabled, s_glSupportGles31);
         InitExtensionString(s_glSupportGles31, *s_glExtensionsGles31);
         s_glExtensionsGles31Initialized = true;
+    } else if (m_glesMajorVersion == 3) {
+        if (s_glExtensionsGles30Initialized) return;
+        initCapsLocked((const GLubyte*)getHostExtensionsString(&s_glDispatch).c_str(),
+                       m_nativeTextureDecompressionEnabled, s_glSupportGles30);
+        InitExtensionString(s_glSupportGles30, *s_glExtensionsGles30);
+        s_glExtensionsGles30Initialized = true;
     } else {
         if (s_glExtensionsInitialized) return;
         initCapsLocked((const GLubyte*)getHostExtensionsString(&s_glDispatch).c_str(),

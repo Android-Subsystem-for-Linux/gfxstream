@@ -16,6 +16,10 @@
 #include "gles_v2_validate.h"
 #include <string.h>
 
+#ifndef GL_TEXTURE_LOD_BIAS_QCOM
+#define GL_TEXTURE_LOD_BIAS_QCOM 0x8501
+#endif
+
 #define LIST_VALID_TEXFORMATS(f) \
     f(GL_DEPTH_COMPONENT) \
     f(GL_DEPTH_STENCIL) \
@@ -49,6 +53,14 @@
 
 #define LIST_VALID_TEXFORMAT_COMBINATIONS(f) \
     f(GL_BGRA8_EXT, GL_BGRA_EXT, GL_UNSIGNED_BYTE) \
+    f(GL_R16_EXT, GL_RED, GL_UNSIGNED_SHORT) \
+    f(GL_RG16_EXT, GL_RG, GL_UNSIGNED_SHORT) \
+    f(GL_RGB16_EXT, GL_RGB, GL_UNSIGNED_SHORT) \
+    f(GL_RGBA16_EXT, GL_RGBA, GL_UNSIGNED_SHORT) \
+    f(GL_R16_SNORM_EXT, GL_RED, GL_SHORT) \
+    f(GL_RG16_SNORM_EXT, GL_RG, GL_SHORT) \
+    f(GL_RGB16_SNORM_EXT, GL_RGB, GL_SHORT) \
+    f(GL_RGBA16_SNORM_EXT, GL_RGBA, GL_SHORT) \
     f(GL_R8, GL_RED, GL_UNSIGNED_BYTE) \
     f(GL_R8_SNORM, GL_RED, GL_BYTE) \
     f(GL_R16F, GL_RED, GL_FLOAT) \
@@ -282,8 +294,24 @@ bool GLESv2Validate::bufferParam(GLEScontext* ctx, GLenum pname) {
 }
 
 
+bool GLESv2Validate::drawMode(GLenum mode) {
+    if (GLESvalidate::drawMode(mode)) {
+        return true;
+    }
+    switch (mode) {
+    case GL_PATCHES:
+    case GL_LINES_ADJACENCY:
+    case GL_LINE_STRIP_ADJACENCY:
+    case GL_TRIANGLES_ADJACENCY:
+    case GL_TRIANGLE_STRIP_ADJACENCY:
+        return true;
+    }
+    return false;
+}
+
 bool GLESv2Validate::blendEquationMode(GLEScontext* ctx, GLenum mode){
     int glesMajorVersion = ctx->getMajorVersion();
+    int glesMinorVersion = ctx->getMinorVersion();
     switch (mode) {
     case GL_FUNC_ADD:
     case GL_FUNC_SUBTRACT:
@@ -292,6 +320,22 @@ bool GLESv2Validate::blendEquationMode(GLEScontext* ctx, GLenum mode){
     case GL_MIN:
     case GL_MAX:
         return glesMajorVersion >= 3;
+    case GL_MULTIPLY:
+    case GL_SCREEN:
+    case GL_OVERLAY:
+    case GL_DARKEN:
+    case GL_LIGHTEN:
+    case GL_COLORDODGE:
+    case GL_COLORBURN:
+    case GL_HARDLIGHT:
+    case GL_SOFTLIGHT:
+    case GL_DIFFERENCE:
+    case GL_EXCLUSION:
+    case GL_HSL_HUE:
+    case GL_HSL_SATURATION:
+    case GL_HSL_COLOR:
+    case GL_HSL_LUMINOSITY:
+        return glesMajorVersion > 3 || (glesMajorVersion == 3 && glesMinorVersion >= 2);
     }
     return false;
 }
@@ -313,6 +357,10 @@ bool GLESv2Validate::blendSrc(GLenum s) {
    case GL_CONSTANT_ALPHA:
    case GL_ONE_MINUS_CONSTANT_ALPHA:
    case GL_SRC_ALPHA_SATURATE:
+   case GL_SRC1_COLOR_EXT:
+   case GL_ONE_MINUS_SRC1_COLOR_EXT:
+   case GL_SRC1_ALPHA_EXT:
+   case GL_ONE_MINUS_SRC1_ALPHA_EXT:
         return true;
   }
   return false;
@@ -336,6 +384,10 @@ bool GLESv2Validate::blendDst(GLenum d) {
    case GL_CONSTANT_ALPHA:
    case GL_ONE_MINUS_CONSTANT_ALPHA:
    case GL_SRC_ALPHA_SATURATE:
+   case GL_SRC1_COLOR_EXT:
+   case GL_ONE_MINUS_SRC1_COLOR_EXT:
+   case GL_SRC1_ALPHA_EXT:
+   case GL_ONE_MINUS_SRC1_ALPHA_EXT:
         return true;
    }
    return false;
@@ -356,6 +408,9 @@ bool GLESv2Validate::textureTarget(GLEScontext* ctx, GLenum target) {
     case GL_TEXTURE_BUFFER:
         return glesMajorVersion >= 3 && ( glesMinorVersion > 1 ||
            (glesMinorVersion == 1 && ctx->getCaps()->textureBufferAny()));
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        return glesMajorVersion > 3 || (glesMajorVersion == 3 && glesMinorVersion >= 2);
     default:
         return false;
     }
@@ -387,6 +442,11 @@ bool GLESv2Validate::textureParams(GLEScontext* ctx, GLenum param) {
         return glesMajorVersion >= 3;
     case GL_DEPTH_STENCIL_TEXTURE_MODE:
         return glesMajorVersion >= 3 && glesMinorVersion >= 1;
+    case GL_TEXTURE_BORDER_COLOR:
+        return (glesMajorVersion > 3 || (glesMajorVersion == 3 && glesMinorVersion >= 2)) ||
+               ctx->getCaps()->ext_GL_EXT_texture_border_clamp;
+    case GL_TEXTURE_LOD_BIAS_QCOM:
+        return ctx->getCaps()->ext_GL_QCOM_texture_lod_bias;
     default:
         return false;
     }
@@ -461,6 +521,10 @@ bool GLESv2Validate::shaderType(GLEScontext* ctx, GLenum type){
         return true;
     case GL_COMPUTE_SHADER:
         return glesMajorVersion >= 3 && glesMinorVersion >= 1;
+    case GL_GEOMETRY_SHADER:
+    case GL_TESS_CONTROL_SHADER:
+    case GL_TESS_EVALUATION_SHADER:
+        return glesMajorVersion > 3 || (glesMajorVersion == 3 && glesMinorVersion >= 2);
     }
     return false;
 }
@@ -556,6 +620,14 @@ bool GLESv2Validate::pixelItnlFrmt(GLEScontext* ctx ,GLenum internalformat) {
     case GL_RGBA8:
         return true;
     case GL_R8_SNORM:
+    case GL_R16_EXT:
+    case GL_RG16_EXT:
+    case GL_RGB16_EXT:
+    case GL_RGBA16_EXT:
+    case GL_R16_SNORM_EXT:
+    case GL_RG16_SNORM_EXT:
+    case GL_RGB16_SNORM_EXT:
+    case GL_RGBA16_SNORM_EXT:
     case GL_R32F:
     case GL_R8UI:
     case GL_R8I:
@@ -823,6 +895,16 @@ bool GLESv2Validate::programParam(GLEScontext* ctx, GLenum pname){
         case GL_ACTIVE_ATOMIC_COUNTER_BUFFERS:
         case GL_COMPUTE_WORK_GROUP_SIZE:
             return glesMajorVersion >= 3 && glesMinorVersion >= 1;
+        case GL_GEOMETRY_VERTICES_OUT:
+        case GL_GEOMETRY_INPUT_TYPE:
+        case GL_GEOMETRY_OUTPUT_TYPE:
+        case GL_GEOMETRY_SHADER_INVOCATIONS:
+        case GL_TESS_CONTROL_OUTPUT_VERTICES:
+        case GL_TESS_GEN_MODE:
+        case GL_TESS_GEN_SPACING:
+        case GL_TESS_GEN_VERTEX_ORDER:
+        case GL_TESS_GEN_POINT_MODE:
+            return glesMajorVersion > 3 || (glesMajorVersion == 3 && glesMinorVersion >= 2);
     }
     return false;
 }
@@ -846,6 +928,9 @@ bool GLESv2Validate::textureTargetEx(GLEScontext* ctx, GLenum textarget) {
     switch (textarget) {
     case GL_TEXTURE_2D_MULTISAMPLE:
         return glesMajorVersion >= 3 && glesMinorVersion >= 1;
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        return glesMajorVersion > 3 || (glesMajorVersion == 3 && glesMinorVersion >= 2);
     default:
         return GLESvalidate::textureTargetEx(textarget);
     }
