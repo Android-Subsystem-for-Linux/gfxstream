@@ -644,6 +644,9 @@ typedef void (gles2_APIENTRY *glGetQueryObjectuivEXT_server_proc_t) (GLuint, GLe
 typedef void (gles2_APIENTRY *glGetQueryObjecti64vEXT_server_proc_t) (GLuint, GLenum, GLint64*);
 typedef void (gles2_APIENTRY *glGetQueryObjectui64vEXT_server_proc_t) (GLuint, GLenum, GLuint64*);
 typedef void (gles2_APIENTRY *glPolygonModeNV_server_proc_t) (GLenum, GLenum);
+typedef void (gles2_APIENTRY *glBufferStorageEXT_server_proc_t) (GLenum, GLsizeiptr, const GLvoid*, GLbitfield);
+typedef GLenum (gles2_APIENTRY *glBufferStorageExternalBlobAEMU_server_proc_t) (GLenum, GLsizeiptr, GLbitfield, GLuint64*, GLuint64*);
+typedef void (gles2_APIENTRY *glReleaseExternalBlobAEMU_server_proc_t) (GLuint64);
 
 
 #endif

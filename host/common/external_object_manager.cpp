@@ -14,12 +14,46 @@
 #include "gfxstream/host/external_object_manager.h"
 
 #include <utility>
+#include <vector>
 #ifndef _WIN32
 #include <unistd.h>
+#endif
+#ifdef __ANDROID__
+#include <android/hardware_buffer.h>
 #endif
 
 namespace gfxstream {
 namespace host {
+
+namespace {
+
+thread_local uint32_t sCurrentVirtioGpuContextId = 0;
+
+void releaseBlobDescriptorValue(BlobDescriptorInfo& info) {
+#ifdef __ANDROID__
+    if (info.descriptorInfo.streamHandleType == STREAM_HANDLE_TYPE_PLATFORM_AHB) {
+        if (auto* handlePtr = std::get_if<ExternalHandleType>(&info.descriptorInfo.descriptor)) {
+            if (*handlePtr != 0) {
+                auto* ahb = reinterpret_cast<AHardwareBuffer*>(static_cast<uintptr_t>(*handlePtr));
+                AHardwareBuffer_release(ahb);
+                *handlePtr = 0;
+            }
+        }
+    }
+#else
+    (void)info;
+#endif
+}
+
+}  // namespace
+
+void setCurrentVirtioGpuContextId(uint32_t ctxId) {
+    sCurrentVirtioGpuContextId = ctxId;
+}
+
+uint32_t getCurrentVirtioGpuContextId() {
+    return sCurrentVirtioGpuContextId;
+}
 
 static ExternalObjectManager* sMapping() {
     static ExternalObjectManager* s = new ExternalObjectManager;
@@ -85,6 +119,33 @@ std::optional<BlobDescriptorInfo> ExternalObjectManager::removeBlobDescriptorInf
     }
 
     return std::nullopt;
+}
+
+bool ExternalObjectManager::releaseBlobDescriptorInfo(uint32_t ctxId, uint64_t blobId) {
+    auto removed = removeBlobDescriptorInfo(ctxId, blobId);
+    if (!removed) {
+        return false;
+    }
+    releaseBlobDescriptorValue(*removed);
+    return true;
+}
+
+void ExternalObjectManager::removeBlobDescriptorsForContext(uint32_t ctxId) {
+    std::vector<BlobDescriptorInfo> toRelease;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        for (auto it = mBlobDescriptorInfos.begin(); it != mBlobDescriptorInfos.end();) {
+            if (it->first.first == ctxId) {
+                toRelease.push_back(std::move(it->second));
+                it = mBlobDescriptorInfos.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto& info : toRelease) {
+        releaseBlobDescriptorValue(info);
+    }
 }
 
 void ExternalObjectManager::addSyncDescriptorInfo(uint32_t ctxId, uint64_t syncId,

@@ -54,5 +54,8 @@ cc_test(
     size = "small",
     srcs = ["gl_shared_group_test.cpp"],
     visibility = ["//visibility:public"],
-    deps = [":shared_group_thread_tracker"],
+    deps = [
+        ":gfxstream_guest_openglcodeccommon",
+        ":shared_group_thread_tracker",
+    ],
 )

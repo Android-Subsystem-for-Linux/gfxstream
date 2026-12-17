@@ -62,6 +62,64 @@ public:
 #include "VirtGpu.h"
 #include "VirtioGpuPipeStream.h"
 
+#include <cinttypes>
+
+#ifndef GOLDFISH_NO_GL
+namespace {
+
+class VirtGpuExternalBlobMapping final : public gfxstream::guest::ExternalBlobMapping {
+public:
+    VirtGpuExternalBlobMapping(VirtGpuResourcePtr blob,
+                               VirtGpuResourceMappingPtr mapping,
+                               size_t size)
+        : m_blob(std::move(blob)), m_mapping(std::move(mapping)), m_size(size) {}
+
+    void* ptr() const override {
+        return m_mapping ? static_cast<void*>(m_mapping->asRawPtr()) : nullptr;
+    }
+
+    size_t size() const override { return m_size; }
+
+private:
+    VirtGpuResourcePtr m_blob;
+    VirtGpuResourceMappingPtr m_mapping;
+    size_t m_size;
+};
+
+class VirtGpuExternalBlobMapper final : public gfxstream::guest::ExternalBlobMapper {
+public:
+    std::shared_ptr<gfxstream::guest::ExternalBlobMapping> mapHostBlob(
+        uint64_t blobId, uint64_t alignedSize) override {
+        VirtGpuDevice* dev = VirtGpuDevice::getInstance();
+        if (!dev || blobId == 0 || alignedSize == 0) {
+            return nullptr;
+        }
+        struct VirtGpuCreateBlob create = {};
+        create.size = alignedSize;
+        create.flags = kBlobFlagMappable;
+        create.blobMem = kBlobMemHost3d;
+        create.blobId = blobId;
+        VirtGpuResourcePtr blob = dev->createBlob(create);
+        if (!blob) {
+            GFXSTREAM_ERROR("VirtGpuExternalBlobMapper: createBlob failed for blobId=0x%" PRIx64
+                            " size=%" PRIu64,
+                            blobId, alignedSize);
+            return nullptr;
+        }
+        VirtGpuResourceMappingPtr mapping = blob->createMapping();
+        if (!mapping || !mapping->asRawPtr()) {
+            GFXSTREAM_ERROR("VirtGpuExternalBlobMapper: createMapping failed for blobId=0x%" PRIx64,
+                            blobId);
+            return nullptr;
+        }
+        return std::make_shared<VirtGpuExternalBlobMapping>(
+            std::move(blob), std::move(mapping), static_cast<size_t>(alignedSize));
+    }
+};
+
+}  // namespace
+#endif
+
 #if defined(__linux__) || defined(__ANDROID__)
 #include <fstream>
 #include <string>
@@ -328,6 +386,12 @@ GL2Encoder *HostConnection::gl2Encoder()
             getDrawCallFlushIntervalFromProperty());
         m_gl2Enc->setHasAsyncUnmapBuffer(m_rcEnc->hasAsyncUnmapBuffer());
         m_gl2Enc->setHasSyncBufferData(m_rcEnc->hasSyncBufferData());
+#ifndef GOLDFISH_NO_GL
+        if (m_connectionType == HOST_CONNECTION_VIRTIO_GPU_ADDRESS_SPACE) {
+            static VirtGpuExternalBlobMapper s_blobMapper;
+            m_gl2Enc->setExternalBlobMapper(&s_blobMapper);
+        }
+#endif
     }
     return m_gl2Enc.get();
 }

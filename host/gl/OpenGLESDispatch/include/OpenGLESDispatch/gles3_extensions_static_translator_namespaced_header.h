@@ -57,5 +57,8 @@ GL_APICALL void GL_APIENTRY glGetQueryObjectuivEXT(GLuint id, GLenum pname, GLui
 GL_APICALL void GL_APIENTRY glGetQueryObjecti64vEXT(GLuint id, GLenum pname, GLint64 * params);
 GL_APICALL void GL_APIENTRY glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64 * params);
 GL_APICALL void GL_APIENTRY glPolygonModeNV(GLenum face, GLenum mode);
+GL_APICALL void GL_APIENTRY glBufferStorageEXT(GLenum target, GLsizeiptr size, const void * data, GLbitfield flags);
+GL_APICALL GLenum GL_APIENTRY glBufferStorageExternalBlobAEMU(GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64 * outBlobId, GLuint64 * outAlignedSize);
+GL_APICALL void GL_APIENTRY glReleaseExternalBlobAEMU(GLuint64 blobId);
 } // namespace translator
 } // namespace gles2

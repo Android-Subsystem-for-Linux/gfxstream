@@ -491,7 +491,8 @@ class FrameBuffer : public gfxstream::base::EventNotificationSupport<FrameBuffer
     // |version| specifies the GLES version as a GLESApi enum.
     // Return a new handle value, which will be 0 in case of error.
     HandleType createEmulatedEglContext(int p_config, HandleType p_share,
-                                        gl::GLESApi version = gl::GLESApi_CM);
+                                        gl::GLESApi version = gl::GLESApi_CM,
+                                        bool noError = false);
 
     // Destroy a given EmulatedEglContext instance. |p_context| is its handle
     // value as returned by createEmulatedEglContext().

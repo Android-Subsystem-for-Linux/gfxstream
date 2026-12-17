@@ -522,6 +522,9 @@ extern "C" {
 	void glGetQueryObjecti64vEXT(GLuint id, GLenum pname, GLint64* params);
 	void glGetQueryObjectui64vEXT(GLuint id, GLenum pname, GLuint64* params);
 	void glPolygonModeNV(GLenum face, GLenum mode);
+	void glBufferStorageEXT(GLenum target, GLsizeiptr size, const GLvoid* data, GLbitfield flags);
+	GLenum glBufferStorageExternalBlobAEMU(GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64* outBlobId, GLuint64* outAlignedSize);
+	void glReleaseExternalBlobAEMU(GLuint64 blobId);
 };
 
 #ifndef GET_CONTEXT
@@ -3587,5 +3590,23 @@ void glPolygonModeNV(GLenum face, GLenum mode)
 {
 	GET_CONTEXT;
 	ctx->glPolygonModeNV(ctx, face, mode);
+}
+
+void glBufferStorageEXT(GLenum target, GLsizeiptr size, const GLvoid* data, GLbitfield flags)
+{
+	GET_CONTEXT;
+	ctx->glBufferStorageEXT(ctx, target, size, data, flags);
+}
+
+GLenum glBufferStorageExternalBlobAEMU(GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64* outBlobId, GLuint64* outAlignedSize)
+{
+	GET_CONTEXT;
+	return ctx->glBufferStorageExternalBlobAEMU(ctx, target, size, flags, outBlobId, outAlignedSize);
+}
+
+void glReleaseExternalBlobAEMU(GLuint64 blobId)
+{
+	GET_CONTEXT;
+	ctx->glReleaseExternalBlobAEMU(ctx, blobId);
 }
 

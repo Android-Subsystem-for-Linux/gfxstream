@@ -142,7 +142,7 @@ class EmulationGl {
     std::unique_ptr<ColorBufferGl> loadColorBuffer(Stream* stream);
 
     HandleType createEmulatedEglContext(uint32_t emulatedConfigIndex, HandleType shareContextHandle,
-                                        GLESApi api);
+                                        GLESApi api, bool noError = false);
 
     void destroyEmulatedEglContext(HandleType contextHandle);
 
@@ -228,7 +228,7 @@ class EmulationGl {
 
     std::unique_ptr<EmulatedEglContext> createEmulatedEglContextImpl(
         uint32_t emulatedEglConfigIndex, const EmulatedEglContext* shareContext, GLESApi api,
-        HandleType handle);
+        HandleType handle, bool noError = false);
 
     std::unique_ptr<EmulatedEglContext> loadEmulatedEglContext(Stream* stream);
 

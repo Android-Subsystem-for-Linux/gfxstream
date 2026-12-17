@@ -57,6 +57,9 @@
   X(void, glGetQueryObjecti64vEXT, (GLuint id, GLenum pname, GLint64 * params), (id, pname, params)) \
   X(void, glGetQueryObjectui64vEXT, (GLuint id, GLenum pname, GLuint64 * params), (id, pname, params)) \
   X(void, glPolygonModeNV, (GLenum face, GLenum mode), (face, mode)) \
+  X(void, glBufferStorageEXT, (GLenum target, GLsizeiptr size, const void * data, GLbitfield flags), (target, size, data, flags)) \
+  X(GLenum, glBufferStorageExternalBlobAEMU, (GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64 * outBlobId, GLuint64 * outAlignedSize), (target, size, flags, outBlobId, outAlignedSize)) \
+  X(void, glReleaseExternalBlobAEMU, (GLuint64 blobId), (blobId)) \
 
 
 #endif  // GLES3_EXTENSIONS_FUNCTIONS_H

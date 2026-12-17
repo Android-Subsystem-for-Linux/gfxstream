@@ -48,7 +48,8 @@ class EmulatedEglContext {
     // |version| specifies the GLES version as a GLESApi.
    static std::unique_ptr<EmulatedEglContext> create(EGLDisplay display, EGLConfig config,
                                                      EGLContext sharedContext, HandleType hndl,
-                                                     GLESApi api = GLESApi_CM);
+                                                     GLESApi api = GLESApi_CM,
+                                                     bool noError = false);
 
    // Destructor.
    ~EmulatedEglContext();
@@ -90,7 +91,8 @@ class EmulatedEglContext {
                                                           EGLContext sharedContext,
                                                           HandleType hndl,
                                                           GLESApi version,
-                                                          gfxstream::Stream *stream);
+                                                          gfxstream::Stream *stream,
+                                                          bool noError = false);
 
     EGLDisplay mDisplay;
     EGLContext mContext;

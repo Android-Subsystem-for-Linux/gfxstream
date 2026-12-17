@@ -31,6 +31,10 @@
 #endif
 #endif
 
+#ifndef EGL_CONTEXT_OPENGL_NO_ERROR_KHR
+#define EGL_CONTEXT_OPENGL_NO_ERROR_KHR 0x31B3
+#endif
+
 namespace gfxstream {
 namespace host {
 namespace gl {
@@ -40,8 +44,9 @@ std::unique_ptr<EmulatedEglContext> EmulatedEglContext::create(
         EGLConfig config,
         EGLContext sharedContext,
         HandleType hndl,
-        GLESApi version) {
-    return createImpl(display, config, sharedContext, hndl, version, nullptr);
+        GLESApi version,
+        bool noError) {
+    return createImpl(display, config, sharedContext, hndl, version, nullptr, noError);
 }
 
 std::unique_ptr<EmulatedEglContext> EmulatedEglContext::createImpl(
@@ -50,7 +55,8 @@ std::unique_ptr<EmulatedEglContext> EmulatedEglContext::createImpl(
         EGLContext sharedContext,
         HandleType hndl,
         GLESApi version,
-        gfxstream::Stream* stream) {
+        gfxstream::Stream* stream,
+        bool noError) {
     GLESApi clientVersion = version;
     int majorVersion = clientVersion;
     int minorVersion = 0;
@@ -74,6 +80,11 @@ std::unique_ptr<EmulatedEglContext> EmulatedEglContext::createImpl(
     if (shouldEnableCoreProfile()) {
         contextAttribs.push_back(EGL_CONTEXT_OPENGL_PROFILE_MASK_KHR);
         contextAttribs.push_back(EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT_KHR);
+    }
+
+    if (noError) {
+        contextAttribs.push_back(EGL_CONTEXT_OPENGL_NO_ERROR_KHR);
+        contextAttribs.push_back(EGL_TRUE);
     }
 
     contextAttribs.push_back(EGL_NONE);

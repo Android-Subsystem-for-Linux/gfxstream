@@ -780,7 +780,10 @@ static uint32_t rcCreateContext(uint32_t config,
         return 0;
     }
 
-    HandleType ret = fb->createEmulatedEglContext(config, share, (GLESApi)glVersion);
+    constexpr uint32_t kRcCreateContextNoErrorBit = 1u << 30;
+    const bool noError = (glVersion & kRcCreateContextNoErrorBit) != 0;
+    const GLESApi api = static_cast<GLESApi>(glVersion & ~kRcCreateContextNoErrorBit);
+    HandleType ret = fb->createEmulatedEglContext(config, share, api, noError);
     return ret;
 }
 
