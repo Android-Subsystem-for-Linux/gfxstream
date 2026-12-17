@@ -32,11 +32,13 @@ struct EGLSync_t {
     EGLSync_t(uint64_t handle_in) :
         handle(handle_in), android_native_fence_fd(-1),
         type(EGL_SYNC_FENCE_KHR),
-        status(EGL_UNSIGNALED_KHR) { }
+        status(EGL_UNSIGNALED_KHR),
+        is_imported_native_fence(false) { }
     uint64_t handle;
     int android_native_fence_fd;
     EGLint type;
     EGLint status;
+    bool is_imported_native_fence;
 };
 
 #endif

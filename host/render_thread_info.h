@@ -63,6 +63,8 @@ struct RenderThreadInfo {
 
     // The unique id of owner guest process of this render thread
     uint64_t m_puid = 0;
+    // The VirtioGpuContext id owning this ASG render thread (0 if none).
+    uint32_t m_virtioGpuCtxId = 0;
     std::shared_ptr<const ProcessResources> m_processResources;
     std::optional<std::string> m_processName;
 

@@ -111,6 +111,17 @@ std::optional<SyncDescriptorInfo> ExternalObjectManager::removeSyncDescriptorInf
     return std::nullopt;
 }
 
+void ExternalObjectManager::removeSyncDescriptorsForContext(uint32_t ctxId) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    for (auto it = mSyncDescriptorInfos.begin(); it != mSyncDescriptorInfos.end();) {
+        if (it->first.first == ctxId) {
+            it = mSyncDescriptorInfos.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void ExternalObjectManager::setExternalAhbResolver(ExternalAhbResolver resolver, void* opaque) {
     std::lock_guard<std::mutex> lock(mMutex);
     mExternalAhbResolver = resolver;

@@ -66,6 +66,12 @@ class EmulatedEglFenceSync {
     // |destroyWhenSignaled| specifies whether or not to destroy
     // the sync object when the native fence FD becomes signaled (3).
     static std::unique_ptr<EmulatedEglFenceSync> create(
+        EGLDisplay display,
+        bool hasNativeFence,
+        bool destroyWhenSignaled);
+
+    static std::unique_ptr<EmulatedEglFenceSync> createFromExisting(
+        EGLDisplay display,
         EGLSyncKHR sync,
         bool hasNativeFence,
         bool destroyWhenSignaled);

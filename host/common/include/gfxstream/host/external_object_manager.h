@@ -159,6 +159,7 @@ class ExternalObjectManager {
     void addSyncDescriptorInfo(uint32_t ctx_id, uint64_t syncId, ManagedDescriptor descriptor,
                                uint32_t streamHandleType);
     std::optional<SyncDescriptorInfo> removeSyncDescriptorInfo(uint32_t ctx_id, uint64_t syncId);
+    void removeSyncDescriptorsForContext(uint32_t ctx_id);
 
    private:
     // Only for pairs of std::hash-able types for simplicity.

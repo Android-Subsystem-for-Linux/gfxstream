@@ -637,6 +637,7 @@ struct FenceInfo {
     }
 
     bool external = false;
+    bool hostExportableSyncFd = false;
     uint64_t generation = 0;
     uint32_t pendingExportWaits = 0;
     bool recycleWhenExportWaitsDone = false;
