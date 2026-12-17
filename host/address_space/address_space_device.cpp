@@ -141,7 +141,8 @@ class AddressSpaceDeviceState {
         if (!pingInfo) {
             return;
         }
-        if (pingInfo->metadata == ASG_NOTIFY_AVAILABLE) {
+        if (pingInfo->metadata == ASG_NOTIFY_AVAILABLE ||
+            pingInfo->metadata == ASG_SET_GUEST_NOTIFY_FD) {
             std::shared_ptr<AddressSpaceDeviceContext> ctx;
             {
                 std::unique_lock<std::mutex> lock(mContextsMutex);
@@ -151,6 +152,7 @@ class AddressSpaceDeviceState {
                 });
                 auto it = mContexts.find(handle);
                 if (it == mContexts.end() || !it->second.device_context) {
+                    pingInfo->metadata = static_cast<uint64_t>(-1);
                     return;
                 }
                 ctx = it->second.device_context;

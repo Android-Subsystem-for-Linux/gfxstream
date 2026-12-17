@@ -81,6 +81,7 @@ class AddressSpaceGraphicsContext : public AddressSpaceDeviceContext {
 
     // For ConsumerCallbacks
     AsgOnUnavailableReadStatus onUnavailableRead();
+    void notifyGuest();
 
     // Data layout
     uint32_t mVersion = 1;
@@ -111,6 +112,7 @@ class AddressSpaceGraphicsContext : public AddressSpaceDeviceContext {
     mutable std::condition_variable mConsumerStateCv;
     mutable ConsumerState mConsumerState GUARDED_BY(mConsumerStateMutex);
     std::atomic<bool> mExiting{false};
+    std::atomic<int> mGuestNotifyFd{-1};
 
     struct VirtioGpuInfo {
         uint32_t contextId = 0;
