@@ -6451,7 +6451,8 @@ void GL2Encoder::s_glBindTransformFeedback(void* self, GLenum target, GLuint id)
 
 void GL2Encoder::s_glBeginQuery(void* self, GLenum target, GLuint query) {
     GL2Encoder *ctx = (GL2Encoder*)self;
-    SET_ERROR_IF(!GLESv2Validation::allowedQueryTarget(ctx, target), GL_INVALID_ENUM);
+    SET_ERROR_IF(target == GL_TIMESTAMP_EXT || !GLESv2Validation::allowedQueryTarget(ctx, target),
+                 GL_INVALID_ENUM);
 
     if (target != GL_ANY_SAMPLES_PASSED_CONSERVATIVE &&
         target != GL_ANY_SAMPLES_PASSED) {
@@ -6475,7 +6476,8 @@ void GL2Encoder::s_glBeginQuery(void* self, GLenum target, GLuint query) {
 
 void GL2Encoder::s_glEndQuery(void* self, GLenum target) {
     GL2Encoder *ctx = (GL2Encoder*)self;
-    SET_ERROR_IF(!GLESv2Validation::allowedQueryTarget(ctx, target), GL_INVALID_ENUM);
+    SET_ERROR_IF(target == GL_TIMESTAMP_EXT || !GLESv2Validation::allowedQueryTarget(ctx, target),
+                 GL_INVALID_ENUM);
     SET_ERROR_IF(!ctx->m_state->isBoundTargetValid(target), GL_INVALID_OPERATION);
     SET_ERROR_IF(!ctx->m_state->tryBind(target, 0), GL_INVALID_OPERATION);
     ctx->m_glEndQuery_enc(ctx, target);
@@ -6976,6 +6978,7 @@ void GL2Encoder::s_glGetQueryiv(void *self , GLenum target, GLenum pname, GLint*
     GL2Encoder* ctx = (GL2Encoder*)self;
     SET_ERROR_IF(!GLESv2Validation::allowedQueryTarget(ctx, target), GL_INVALID_ENUM);
     SET_ERROR_IF(!GLESv2Validation::allowedQueryParam(ctx, pname), GL_INVALID_ENUM);
+    SET_ERROR_IF(target == GL_TIMESTAMP_EXT && pname == GL_CURRENT_QUERY, GL_INVALID_ENUM);
     ctx->m_glGetQueryiv_enc(ctx, target, pname, params);
 }
 

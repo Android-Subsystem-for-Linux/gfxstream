@@ -618,6 +618,10 @@ private:
     BoundTargetInfo mBoundQueryValidity_AnySamplesPassedConservative;
     // GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN
     BoundTargetInfo mBoundQueryValidity_TransformFeedbackPrimitivesWritten;
+    // GL_PRIMITIVES_GENERATED
+    BoundTargetInfo mBoundQueryValidity_PrimitivesGenerated;
+    // GL_TIME_ELAPSED_EXT
+    BoundTargetInfo mBoundQueryValidity_TimeElapsed;
 
     // Dirty maps
     DirtyMap mHostMappedBufferDirty;

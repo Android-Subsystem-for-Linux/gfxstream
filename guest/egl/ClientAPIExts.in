@@ -231,3 +231,48 @@ API_ENTRY(glBufferStorageEXT,
 API_ENTRY(glGetBufferPointervOES,
           (GLenum target, GLenum pname, GLvoid** params),
           (target, pname, params))
+
+API_ENTRY(glGenQueriesEXT,
+          (GLsizei n, GLuint* ids),
+          (n, ids))
+
+API_ENTRY(glDeleteQueriesEXT,
+          (GLsizei n, const GLuint* ids),
+          (n, ids))
+
+API_ENTRY_RET(GLboolean,
+              glIsQueryEXT,
+              (GLuint id),
+              (id))
+
+API_ENTRY(glBeginQueryEXT,
+          (GLenum target, GLuint id),
+          (target, id))
+
+API_ENTRY(glEndQueryEXT,
+          (GLenum target),
+          (target))
+
+API_ENTRY(glGetQueryivEXT,
+          (GLenum target, GLenum pname, GLint* params),
+          (target, pname, params))
+
+API_ENTRY(glQueryCounterEXT,
+          (GLuint id, GLenum target),
+          (id, target))
+
+API_ENTRY(glGetQueryObjectivEXT,
+          (GLuint id, GLenum pname, GLint* params),
+          (id, pname, params))
+
+API_ENTRY(glGetQueryObjectuivEXT,
+          (GLuint id, GLenum pname, GLuint* params),
+          (id, pname, params))
+
+API_ENTRY(glGetQueryObjecti64vEXT,
+          (GLuint id, GLenum pname, GLint64* params),
+          (id, pname, params))
+
+API_ENTRY(glGetQueryObjectui64vEXT,
+          (GLuint id, GLenum pname, GLuint64* params),
+          (id, pname, params))
