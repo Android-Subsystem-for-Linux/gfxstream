@@ -14425,6 +14425,126 @@ void glPolygonModeNV_enc(void *self , GLenum face, GLenum mode)
 
 }
 
+void glBufferStorageEXT_enc(void *self , GLenum target, GLsizeiptr size, const GLvoid* data, GLbitfield flags)
+{
+	ENCODER_DEBUG_LOG("glBufferStorageEXT(target:0x%08x, size:0x%08lx, data:0x%08x, flags:0x%08x)", target, size, data, flags);
+	AEMU_SCOPED_TRACE("glBufferStorageEXT encode");
+
+	gl2_encoder_context_t *ctx = (gl2_encoder_context_t *)self;
+	IOStream *stream = ctx->m_stream;
+	gfxstream::guest::ChecksumCalculator *checksumCalculator = ctx->m_checksumCalculator;
+	bool useChecksum = checksumCalculator->getVersion() > 0;
+
+	const unsigned int __size_data = ((data != NULL) ?  (size > 0 ? size : 0) : 0);
+	 unsigned char *ptr;
+	 unsigned char *buf;
+	 const size_t sizeWithoutChecksum = 8 + 4 + 4 + __size_data + 4 + 1*4;
+	 const size_t checksumSize = checksumCalculator->checksumByteSize();
+	 const size_t totalSize = sizeWithoutChecksum + checksumSize;
+	buf = stream->alloc(8 + 4 + 4);
+	ptr = buf;
+	int tmp = OP_glBufferStorageEXT;memcpy(ptr, &tmp, 4); ptr += 4;
+	memcpy(ptr, &totalSize, 4);  ptr += 4;
+
+		memcpy(ptr, &target, 4); ptr += 4;
+		memcpy(ptr, &size, 4); ptr += 4;
+
+	if (useChecksum) checksumCalculator->addBuffer(buf, ptr-buf);
+	stream->flush();
+	stream->writeFully(&__size_data,4);
+	if (useChecksum) checksumCalculator->addBuffer(&__size_data,4);
+	if (data != NULL) {
+		stream->writeFully(data, __size_data);
+		if (useChecksum) checksumCalculator->addBuffer(data, __size_data);
+	}
+	buf = stream->alloc(4);
+	ptr = buf;
+		memcpy(ptr, &flags, 4); ptr += 4;
+
+	if (useChecksum) checksumCalculator->addBuffer(buf, ptr-buf);
+	buf = stream->alloc(checksumSize);
+	if (useChecksum) checksumCalculator->writeChecksum(buf, checksumSize);
+
+}
+
+GLenum glBufferStorageExternalBlobAEMU_enc(void *self , GLenum target, GLsizeiptr size, GLbitfield flags, GLuint64* outBlobId, GLuint64* outAlignedSize)
+{
+	ENCODER_DEBUG_LOG("glBufferStorageExternalBlobAEMU(target:0x%08x, size:0x%08lx, flags:0x%08x, outBlobId:%p, outAlignedSize:%p)", target, size, flags, outBlobId, outAlignedSize);
+	AEMU_SCOPED_TRACE("glBufferStorageExternalBlobAEMU encode");
+
+	gl2_encoder_context_t *ctx = (gl2_encoder_context_t *)self;
+	IOStream *stream = ctx->m_stream;
+	gfxstream::guest::ChecksumCalculator *checksumCalculator = ctx->m_checksumCalculator;
+	bool useChecksum = checksumCalculator->getVersion() > 0;
+
+	const unsigned int __size_outBlobId =  (sizeof(GLuint64));
+	const unsigned int __size_outAlignedSize =  (sizeof(GLuint64));
+	 unsigned char *ptr;
+	 unsigned char *buf;
+	 const size_t sizeWithoutChecksum = 8 + 4 + 4 + 4 + 0 + 0 + 2*4;
+	 const size_t checksumSize = checksumCalculator->checksumByteSize();
+	 const size_t totalSize = sizeWithoutChecksum + checksumSize;
+	buf = stream->alloc(totalSize);
+	ptr = buf;
+	int tmp = OP_glBufferStorageExternalBlobAEMU;memcpy(ptr, &tmp, 4); ptr += 4;
+	memcpy(ptr, &totalSize, 4);  ptr += 4;
+
+		memcpy(ptr, &target, 4); ptr += 4;
+		memcpy(ptr, &size, 4); ptr += 4;
+		memcpy(ptr, &flags, 4); ptr += 4;
+	memcpy(ptr, &__size_outBlobId, 4); ptr += 4;
+	memcpy(ptr, &__size_outAlignedSize, 4); ptr += 4;
+
+	if (useChecksum) checksumCalculator->addBuffer(buf, ptr-buf);
+	if (useChecksum) checksumCalculator->writeChecksum(ptr, checksumSize); ptr += checksumSize;
+
+	stream->readback(outBlobId, __size_outBlobId);
+	if (useChecksum) checksumCalculator->addBuffer(outBlobId, __size_outBlobId);
+	stream->readback(outAlignedSize, __size_outAlignedSize);
+	if (useChecksum) checksumCalculator->addBuffer(outAlignedSize, __size_outAlignedSize);
+
+	GLenum retval;
+	stream->readback(&retval, 4);
+	if (useChecksum) checksumCalculator->addBuffer(&retval, 4);
+	if (useChecksum) {
+		unsigned char *checksumBufPtr = NULL;
+		unsigned char checksumBuf[gfxstream::guest::ChecksumCalculator::kMaxChecksumSize];
+		if (checksumSize > 0) checksumBufPtr = &checksumBuf[0];
+		stream->readback(checksumBufPtr, checksumSize);
+		if (!checksumCalculator->validate(checksumBufPtr, checksumSize)) {
+			GFXSTREAM_FATAL("glBufferStorageExternalBlobAEMU: GL communication error, please report this issue to b.android.com.\n");
+		}
+	}
+	return retval;
+}
+
+void glReleaseExternalBlobAEMU_enc(void *self , GLuint64 blobId)
+{
+	ENCODER_DEBUG_LOG("glReleaseExternalBlobAEMU(blobId:0x%016lx)", blobId);
+	AEMU_SCOPED_TRACE("glReleaseExternalBlobAEMU encode");
+
+	gl2_encoder_context_t *ctx = (gl2_encoder_context_t *)self;
+	IOStream *stream = ctx->m_stream;
+	gfxstream::guest::ChecksumCalculator *checksumCalculator = ctx->m_checksumCalculator;
+	bool useChecksum = checksumCalculator->getVersion() > 0;
+
+	 unsigned char *ptr;
+	 unsigned char *buf;
+	 const size_t sizeWithoutChecksum = 8 + 8;
+	 const size_t checksumSize = checksumCalculator->checksumByteSize();
+	 const size_t totalSize = sizeWithoutChecksum + checksumSize;
+	buf = stream->alloc(totalSize);
+	ptr = buf;
+	int tmp = OP_glReleaseExternalBlobAEMU;memcpy(ptr, &tmp, 4); ptr += 4;
+	memcpy(ptr, &totalSize, 4);  ptr += 4;
+
+		memcpy(ptr, &blobId, 8); ptr += 8;
+
+	if (useChecksum) checksumCalculator->addBuffer(buf, ptr-buf);
+	if (useChecksum) checksumCalculator->writeChecksum(ptr, checksumSize); ptr += checksumSize;
+
+}
+
 }  // namespace
 
 gl2_encoder_context_t::gl2_encoder_context_t(IOStream *stream, ChecksumCalculator *checksumCalculator)
@@ -14935,5 +15055,8 @@ gl2_encoder_context_t::gl2_encoder_context_t(IOStream *stream, ChecksumCalculato
 	this->glGetQueryObjecti64vEXT = &glGetQueryObjecti64vEXT_enc;
 	this->glGetQueryObjectui64vEXT = &glGetQueryObjectui64vEXT_enc;
 	this->glPolygonModeNV = &glPolygonModeNV_enc;
+	this->glBufferStorageEXT = &glBufferStorageEXT_enc;
+	this->glBufferStorageExternalBlobAEMU = &glBufferStorageExternalBlobAEMU_enc;
+	this->glReleaseExternalBlobAEMU = &glReleaseExternalBlobAEMU_enc;
 }
 

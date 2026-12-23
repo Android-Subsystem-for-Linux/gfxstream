@@ -587,7 +587,7 @@ void GLEncoder::s_glDrawElements(void *self, GLenum mode, GLsizei count, GLenum 
         } else {
             BufferData * buf = ctx->m_shared->getBufferData(ctx->m_state->currentIndexVbo());
             ctx->m_glBindBuffer_enc(self, GL_ELEMENT_ARRAY_BUFFER, 0);
-            indices = &buf->m_fixedBuffer[(GLintptr)indices];
+            indices = buf->dataPtr() + (GLintptr)indices;
         }
     }
     if (adjustIndices) {

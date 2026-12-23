@@ -193,13 +193,20 @@ public:
             attribState(nLoc),
             bindingState(nBindings),
             element_array_buffer_binding(ibo),
-            element_array_buffer_binding_lastEncode(ibo) { }
+            element_array_buffer_binding_lastEncode(ibo),
+            numAttributesNeedingUpdateForDraw(0),
+            attribEnableMask(0),
+            attribClientArrayMask(0),
+            attribVboMask(0) { }
         VertexAttribStateVector attribState;
         VertexAttribBindingVector bindingState;
         GLuint element_array_buffer_binding;
         GLuint element_array_buffer_binding_lastEncode;
         int attributesNeedingUpdateForDraw[CODEC_MAX_VERTEX_ATTRIBUTES];
         int numAttributesNeedingUpdateForDraw;
+        uint16_t attribEnableMask;
+        uint16_t attribClientArrayMask;
+        uint16_t attribVboMask;
     };
 
     typedef std::map<GLuint, VAOState> VAOStateMap;
@@ -334,6 +341,10 @@ public:
     void setCurrentShaderProgram(GLint program) { m_currentShaderProgram = program; }
     GLint currentProgram() const { return m_currentProgram; }
     GLint currentShaderProgram() const { return m_currentShaderProgram; }
+    void setCurrentProgramLinkGeneration(uint64_t gen) { m_currentProgramLinkGeneration = gen; }
+    uint64_t currentProgramLinkGeneration() const { return m_currentProgramLinkGeneration; }
+    void setCurrentProgramHasSamplers(bool hasSamplers) { m_currentProgramHasSamplers = hasSamplers; }
+    bool currentProgramHasSamplers() const { return m_currentProgramHasSamplers; }
 
     struct UniformBlockInfoKey {
         GLuint program;
@@ -379,6 +390,13 @@ public:
     // Sets the active texture unit. Up to MAX_TEXTURE_UNITS are supported.
     GLenum setActiveTextureUnit(GLenum texture);
     GLenum getActiveTextureUnit() const;
+    bool isActiveTextureEncoded(GLenum texture) const {
+        return m_lastEncodedActiveTexture == texture && getActiveTextureUnit() == texture;
+    }
+    void setLastEncodedActiveTexture(GLenum texture) { m_lastEncodedActiveTexture = texture; }
+    bool isTextureBindEncoded(GLenum hostTarget, GLuint texture) const;
+    void setLastEncodedTexture(GLenum hostTarget, GLuint texture);
+    bool hasAnyExternalTextureEnabled() const { return m_externalTextureEnabledCount != 0; }
 
     // glEnable(GL_TEXTURE_(2D|EXTERNAL_OES))
     void enableTextureTarget(GLenum target);
@@ -544,11 +562,13 @@ public:
     int getMaxDrawBuffers() const;
 
     // Uniform/attribute validation info
-    UniformValidationInfo currentUniformValidationInfo;
-    AttribValidationInfo currentAttribValidationInfo;;
+    std::shared_ptr<const UniformValidationInfo> currentUniformValidationInfo;
+    std::shared_ptr<const AttribValidationInfo> currentAttribValidationInfo;
 
     // Uniform validation api
     void validateUniform(bool isFloat, bool isUnsigned, GLint columns, GLint rows, GLint location, GLsizei count, GLenum* err);
+    void setNoError(bool noError) { m_noError = noError; }
+    bool isNoError() const { return m_noError; }
     // Attrib validation
     bool isAttribIndexUsedByProgram(int attribIndex);
 
@@ -611,12 +631,7 @@ private:
     GLuint m_arrayBuffer_lastEncode;
     VAOStateMap m_vaoMap;
     VAOStateRef m_currVaoState;
-
-    uint16_t m_attribEnableCache;
-    uint16_t m_vaoAttribBindingCacheInvalid;
-    uint16_t m_vaoAttribBindingHasClientArrayCache;
-    uint16_t m_vaoAttribBindingHasVboCache;
-    uint8_t m_noClientArraysCache;
+    void refreshAttribBindingMask(VAOState& vao, int attribindex);
 
     // Other buffer id's, other targets
     GLuint m_copyReadBuffer;
@@ -651,9 +666,14 @@ private:
 
     int m_glesMajorVersion;
     int m_glesMinorVersion;
+    bool m_noError;
     int m_activeTexture;
+    GLenum m_lastEncodedActiveTexture;
+    uint32_t m_externalTextureEnabledCount;
     GLint m_currentProgram;
     GLint m_currentShaderProgram;
+    uint64_t m_currentProgramLinkGeneration;
+    bool m_currentProgramHasSamplers;
     ProgramPipelineMap m_programPipelines;
 
     enum TextureTarget {
@@ -668,9 +688,12 @@ private:
         TEXTURE_2D_MULTISAMPLE_ARRAY = 8,
         TEXTURE_TARGET_COUNT
     };
+    static int hostTextureTargetToSlot(GLenum hostTarget);
     struct TextureUnit {
         unsigned int enables;
         GLuint texture[TEXTURE_TARGET_COUNT];
+        GLuint lastEncodedTexture[TEXTURE_TARGET_COUNT];
+        bool lastEncodedTextureValid[TEXTURE_TARGET_COUNT];
         GLuint boundSampler;
     };
     struct TextureState {

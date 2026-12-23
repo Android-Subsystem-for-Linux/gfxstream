@@ -40,13 +40,48 @@ using gfxstream::guest::Lock;
 namespace gfxstream {
 namespace guest {
 
+class ExternalBlobMapping {
+public:
+    virtual ~ExternalBlobMapping() = default;
+    virtual void* ptr() const = 0;
+    virtual size_t size() const = 0;
+};
+
+class ExternalBlobMapper {
+public:
+    virtual ~ExternalBlobMapper() = default;
+    virtual std::shared_ptr<ExternalBlobMapping> mapHostBlob(uint64_t blobId,
+                                                             uint64_t alignedSize) = 0;
+};
+
 struct BufferData {
     BufferData();
     BufferData(GLsizeiptr size, const void* data);
 
+    bool isExternalPersistent() const {
+        return m_externalMapping != nullptr && m_externalMapping->ptr() != nullptr;
+    }
+    void* externalPtr() const {
+        return m_externalMapping ? m_externalMapping->ptr() : nullptr;
+    }
+    char* dataPtr() {
+        if (isExternalPersistent()) {
+            return static_cast<char*>(m_externalMapping->ptr());
+        }
+        return m_fixedBuffer.empty() ? nullptr : m_fixedBuffer.data();
+    }
+    const char* dataPtr() const {
+        if (isExternalPersistent()) {
+            return static_cast<const char*>(m_externalMapping->ptr());
+        }
+        return m_fixedBuffer.empty() ? nullptr : m_fixedBuffer.data();
+    }
+
     // General buffer state
     GLsizeiptr m_size;
     GLenum m_usage;
+    bool m_immutable;
+    GLbitfield m_storageFlags;
 
     // Mapped buffer state
     bool m_mapped;
@@ -54,6 +89,9 @@ struct BufferData {
     GLintptr m_mappedOffset;
     GLsizeiptr m_mappedLength;
     uint64_t m_guest_paddr;
+
+    // Cross-process zero-copy mapping for persistent GL_EXT_buffer_storage.
+    std::shared_ptr<ExternalBlobMapping> m_externalMapping;
 
     // Internal bookkeeping
     std::vector<char> m_fixedBuffer; // actual buffer is shadowed here
@@ -90,7 +128,15 @@ private:
     GLint m_linkStatus;
 
     uint32_t m_activeUniformBlockCount;
-    uint32_t m_transformFeedbackVaryingsCount;;
+    uint32_t m_transformFeedbackVaryingsCount;
+    uint64_t m_linkGeneration;
+    bool m_hasExternalSamplers;
+    bool m_hasSamplers;
+    mutable bool m_validationCacheValid;
+    mutable std::shared_ptr<const UniformValidationInfo> m_cachedUniformValidationInfo;
+    mutable std::shared_ptr<const AttribValidationInfo> m_cachedAttribValidationInfo;
+
+    void ensureValidationCache() const;
 
 public:
     enum {
@@ -125,7 +171,16 @@ public:
 
     UniformValidationInfo compileValidationInfo(bool* error) const;
     AttribValidationInfo compileAttribValidationInfo(bool* error) const;
-    void setLinkStatus(GLint status) { m_linkStatus = status; }
+    std::shared_ptr<const UniformValidationInfo> getCachedUniformValidationInfo() const;
+    std::shared_ptr<const AttribValidationInfo> getCachedAttribValidationInfo() const;
+    uint64_t getLinkGeneration() const { return m_linkGeneration; }
+    bool hasExternalSamplers() const { return m_hasExternalSamplers; }
+    bool hasSamplers() const { return m_hasSamplers; }
+    void setLinkStatus(GLint status) {
+        m_linkStatus = status;
+        ++m_linkGeneration;
+        m_validationCacheValid = false;
+    }
     GLint getLinkStatus() { return m_linkStatus; }
 
     void setActiveUniformBlockCount(uint32_t count) {
@@ -201,6 +256,11 @@ public:
     SamplerInfo* getSamplerInfo();
     void    addBufferData(GLuint bufferId, GLsizeiptr size, const void* data);
     void    updateBufferData(GLuint bufferId, GLsizeiptr size, const void* data);
+    void    setBufferStorage(GLuint bufferId, GLsizeiptr size, const void* data, GLbitfield flags);
+    void    setExternalBufferStorage(GLuint bufferId,
+                                     GLsizeiptr size,
+                                     GLbitfield flags,
+                                     std::shared_ptr<ExternalBlobMapping> mapping);
     void    setBufferUsage(GLuint bufferId, GLenum usage);
     void    setBufferMapped(GLuint bufferId, bool mapped);
     GLenum    getBufferUsage(GLuint bufferId);
@@ -214,6 +274,16 @@ public:
     void    initProgramData(GLuint program, GLuint numIndexes, GLuint numAttributes);
     void    refProgramData(GLuint program);
     void    onUseProgram(GLuint previous, GLuint next);
+    struct UseProgramResult {
+        GLenum error = GL_NO_ERROR;
+        GLint linkStatus = 0;
+        uint64_t linkGeneration = 0;
+        bool hasExternalSamplers = false;
+        bool hasSamplers = false;
+        std::shared_ptr<const UniformValidationInfo> uniformValidationInfo;
+        std::shared_ptr<const AttribValidationInfo> attribValidationInfo;
+    };
+    UseProgramResult useProgram(GLuint previous, GLuint next);
     bool    attachShader(GLuint program, GLuint shader);
     bool    detachShader(GLuint program, GLuint shader);
     bool    detachShaderLocked(GLuint program, GLuint shader);
@@ -247,6 +317,10 @@ public:
     // Validation info
     UniformValidationInfo getUniformValidationInfo(GLuint program);
     AttribValidationInfo getAttribValidationInfo(GLuint program);
+    std::shared_ptr<const UniformValidationInfo> getCachedUniformValidationInfo(GLuint program);
+    std::shared_ptr<const AttribValidationInfo> getCachedAttribValidationInfo(GLuint program);
+    uint64_t getProgramLinkGeneration(GLuint program);
+    bool programHasSamplers(GLuint program);
 
     void setProgramLinkStatus(GLuint program, GLint linkStatus);
     GLint getProgramLinkStatus(GLuint program);

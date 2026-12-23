@@ -30,7 +30,7 @@
 #include "gfxstream/synchronization/Lock.h"
 #include "render-utils/snapshot_operations.h"
 
-typedef std::unordered_map<ObjectLocalName, ObjectDataPtr> ObjectDataMap;
+typedef gfxstream::base::HybridComponentManager<10000, ObjectLocalName, ObjectDataPtr> ObjectDataMap;
 typedef gfxstream::base::HybridComponentManager<10000, ObjectLocalName, NamedObjectPtr> NamesMap;
 typedef gfxstream::base::HybridComponentManager<10000, unsigned int, ObjectLocalName> GlobalToLocalNamesMap;
 typedef gfxstream::base::HybridComponentManager<10000, ObjectLocalName, bool> BoundAtLeastOnceMap;
@@ -114,8 +114,8 @@ public:
     void postLoadRestore(const ObjectData::getGlobalName_t& getGlobalName);
     void preSave(GlobalNameSpace *globalNameSpace);
     void onSave(gfxstream::Stream* stream);
-    ObjectDataMap::const_iterator objDataMapBegin() const;
-    ObjectDataMap::const_iterator objDataMapEnd() const;
+    void forEachObjectData(
+        const std::function<void(ObjectLocalName, const ObjectDataPtr&)>& func) const;
 private:
     ObjectLocalName m_nextName = 0;
     NamesMap m_localToGlobalMap;

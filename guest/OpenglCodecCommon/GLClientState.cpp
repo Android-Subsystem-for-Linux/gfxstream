@@ -64,12 +64,6 @@ void GLClientState::init() {
     m_arrayBuffer = 0;
     m_arrayBuffer_lastEncode = 0;
 
-    m_attribEnableCache = 0;
-    m_vaoAttribBindingCacheInvalid = 0xffff;
-    m_vaoAttribBindingHasClientArrayCache = 0;
-    m_vaoAttribBindingHasVboCache = 0;
-    m_noClientArraysCache = 0;
-
     addVertexArrayObject(0);
     setVertexArrayObject(0);
     // init gl constans;
@@ -105,8 +99,13 @@ void GLClientState::init() {
     m_transformFeedbackVaryingsCountForLinking = 0;
 
     m_activeTexture = 0;
+    m_lastEncodedActiveTexture = 0;
+    m_externalTextureEnabledCount = 0;
+    m_noError = false;
     m_currentProgram = 0;
     m_currentShaderProgram = 0;
+    m_currentProgramLinkGeneration = 0;
+    m_currentProgramHasSamplers = false;
 
     m_pixelStore.unpack_alignment = 4;
     m_pixelStore.pack_alignment = 4;
@@ -165,15 +164,37 @@ GLClientState::~GLClientState()
 {
 }
 
+void GLClientState::refreshAttribBindingMask(VAOState& vao, int attribindex)
+{
+    if (attribindex < 0 || attribindex >= CODEC_MAX_VERTEX_ATTRIBUTES) {
+        return;
+    }
+    const BufferBinding& binding = vao.bindingState[vao.attribState[attribindex].bindingindex];
+    const uint16_t bit = static_cast<uint16_t>(1u << attribindex);
+    if (binding.buffer == 0 && binding.offset != 0) {
+        vao.attribClientArrayMask |= bit;
+    } else {
+        vao.attribClientArrayMask &= static_cast<uint16_t>(~bit);
+    }
+    if (binding.buffer != 0) {
+        vao.attribVboMask |= bit;
+    } else {
+        vao.attribVboMask &= static_cast<uint16_t>(~bit);
+    }
+}
+
 void GLClientState::enable(int location, int state)
 {
-    m_currVaoState[location].enableDirty |= (state != m_currVaoState[location].enabled);
-    m_currVaoState[location].enabled = state;
-    if (state) {
-        m_attribEnableCache |= (1 << location);
-        m_noClientArraysCache = 0;
-    } else {
-        m_attribEnableCache &= ~(1 << location);
+    VAOState& vao = m_currVaoState.vaoState();
+    vao.attribState[location].enableDirty |= (state != vao.attribState[location].enabled);
+    vao.attribState[location].enabled = state;
+    if (location >= 0 && location < CODEC_MAX_VERTEX_ATTRIBUTES) {
+        const uint16_t bit = static_cast<uint16_t>(1u << location);
+        if (state) {
+            vao.attribEnableMask |= bit;
+        } else {
+            vao.attribEnableMask &= static_cast<uint16_t>(~bit);
+        }
     }
 }
 
@@ -207,10 +228,10 @@ const GLClientState::BufferBinding& GLClientState::getCurrAttributeBindingInfo(i
 }
 
 void GLClientState::setVertexAttribBinding(int attribindex, int bindingindex) {
-    m_currVaoState[attribindex].bindingindex = bindingindex;
-    m_currVaoState.bufferBinding(bindingindex).vertexAttribLoc = attribindex;
-    m_vaoAttribBindingCacheInvalid |= (1 << attribindex);
-    m_noClientArraysCache = 0;
+    VAOState& vao = m_currVaoState.vaoState();
+    vao.attribState[attribindex].bindingindex = bindingindex;
+    vao.bindingState[bindingindex].vertexAttribLoc = attribindex;
+    refreshAttribBindingMask(vao, attribindex);
 }
 
 void GLClientState::setVertexAttribFormat(int location, int size, GLenum type, GLboolean normalized, GLuint reloffset, bool isInt) {
@@ -311,63 +332,12 @@ bool GLClientState::isVertexArrayObject(GLuint vao) const {
 }
 
 void GLClientState::getVBOUsage(bool* hasClientArrays, bool* hasVBOs) {
-    uint8_t todo_count = 0;
-    uint8_t todo[CODEC_MAX_VERTEX_ATTRIBUTES];
-
-    if (m_noClientArraysCache) {
-        *hasClientArrays = false;
-        *hasVBOs = true;
-        return;
+    const VAOState& vao = m_currVaoState.vaoState();
+    if (hasClientArrays) {
+        *hasClientArrays = (vao.attribEnableMask & vao.attribClientArrayMask) != 0;
     }
-
-    for (int i = 0; i < CODEC_MAX_VERTEX_ATTRIBUTES; i++) {
-        if ((1 << i) & (m_attribEnableCache)) {
-            if (!((1 << i) & m_vaoAttribBindingCacheInvalid)) {
-                if ((1 << i) & m_vaoAttribBindingHasClientArrayCache) {
-                    *hasClientArrays = true;
-                }
-                if ((1 << i) & m_vaoAttribBindingHasVboCache) {
-                    *hasVBOs = true;
-                }
-                if (*hasClientArrays && *hasVBOs) return;
-            } else {
-                todo[todo_count] = i;
-                ++todo_count;
-            }
-        }
-    }
-
-    if (todo_count == 0 &&
-        !(*hasClientArrays) &&
-        *hasVBOs) {
-        m_noClientArraysCache = 1;
-    }
-
-    for (int k = 0; k < todo_count; ++k) {
-        int i = todo[k];
-        const GLClientState::BufferBinding& curr_binding =
-            m_currVaoState.bufferBindings_const()[
-                m_currVaoState[i].bindingindex];
-        GLuint bufferObject = curr_binding.buffer;
-        if (bufferObject == 0 && curr_binding.offset && hasClientArrays) {
-            *hasClientArrays = true;
-            m_vaoAttribBindingHasClientArrayCache |= (1 << i);
-        } else {
-            m_vaoAttribBindingHasClientArrayCache &= ~(1 << i);
-        }
-        if (bufferObject != 0 && hasVBOs) {
-            *hasVBOs = true;
-            m_vaoAttribBindingHasVboCache |= (1 << i);
-        } else {
-            m_vaoAttribBindingHasVboCache &= ~(1 << i);
-        }
-        m_vaoAttribBindingCacheInvalid &= ~(1 << i);
-        if (*hasClientArrays && *hasVBOs) return;
-    }
-
-    if (!(*hasClientArrays) &&
-        *hasVBOs) {
-        m_noClientArraysCache = 1;
+    if (hasVBOs) {
+        *hasVBOs = (vao.attribEnableMask & vao.attribVboMask) != 0;
     }
 }
 
@@ -777,8 +747,10 @@ void GLClientState::unBindBuffer(GLuint id) {
     sClearIndexedBufferBinding(id, m_indexedAtomicCounterBuffers);
     sClearIndexedBufferBinding(id, m_indexedShaderStorageBuffers);
     sClearIndexedBufferBinding(id, m_currVaoState.bufferBindings());
-    m_vaoAttribBindingCacheInvalid = 0xffff;
-    m_noClientArraysCache = 0;
+    VAOState& vao = m_currVaoState.vaoState();
+    for (int i = 0; i < CODEC_MAX_VERTEX_ATTRIBUTES; ++i) {
+        refreshAttribBindingMask(vao, i);
+    }
 }
 
 int GLClientState::bindBuffer(GLenum target, GLuint id)
@@ -856,14 +828,20 @@ void GLClientState::bindIndexedBuffer(GLenum target, GLuint index, GLuint buffer
         m_indexedShaderStorageBuffers[index].size = size;
         m_indexedShaderStorageBuffers[index].stride = stride;
         break;
-    default:
-        m_currVaoState.bufferBinding(index).buffer = buffer;
-        m_currVaoState.bufferBinding(index).offset = offset;
-        m_currVaoState.bufferBinding(index).size = size;
-        m_currVaoState.bufferBinding(index).stride = stride;
-        m_currVaoState.bufferBinding(index).effectiveStride = effectiveStride;
-        m_vaoAttribBindingCacheInvalid |= (1 << m_currVaoState.bufferBinding(index).vertexAttribLoc);
+    default: {
+        VAOState& vao = m_currVaoState.vaoState();
+        vao.bindingState[index].buffer = buffer;
+        vao.bindingState[index].offset = offset;
+        vao.bindingState[index].size = size;
+        vao.bindingState[index].stride = stride;
+        vao.bindingState[index].effectiveStride = effectiveStride;
+        for (int i = 0; i < CODEC_MAX_VERTEX_ATTRIBUTES; ++i) {
+            if (vao.attribState[i].bindingindex == static_cast<int>(index)) {
+                refreshAttribBindingMask(vao, i);
+            }
+        }
         return;
+    }
     }
 }
 
@@ -1377,6 +1355,47 @@ GLenum GLClientState::getActiveTextureUnit() const
     return GL_TEXTURE0 + (m_tex.activeUnit - &m_tex.unit[0]);
 }
 
+int GLClientState::hostTextureTargetToSlot(GLenum hostTarget)
+{
+    switch (hostTarget) {
+    case GL_TEXTURE_2D:
+    case GL_TEXTURE_EXTERNAL_OES:
+        return TEXTURE_2D;
+    case GL_TEXTURE_CUBE_MAP:
+        return TEXTURE_CUBE_MAP;
+    case GL_TEXTURE_2D_ARRAY:
+        return TEXTURE_2D_ARRAY;
+    case GL_TEXTURE_3D:
+        return TEXTURE_3D;
+    case GL_TEXTURE_2D_MULTISAMPLE:
+        return TEXTURE_2D_MULTISAMPLE;
+    case GL_TEXTURE_BUFFER_OES:
+        return TEXTURE_BUFFER;
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+        return TEXTURE_CUBE_MAP_ARRAY;
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        return TEXTURE_2D_MULTISAMPLE_ARRAY;
+    default:
+        return -1;
+    }
+}
+
+bool GLClientState::isTextureBindEncoded(GLenum hostTarget, GLuint texture) const
+{
+    int slot = hostTextureTargetToSlot(hostTarget);
+    if (slot < 0) return false;
+    return m_tex.activeUnit->lastEncodedTextureValid[slot] &&
+           m_tex.activeUnit->lastEncodedTexture[slot] == texture;
+}
+
+void GLClientState::setLastEncodedTexture(GLenum hostTarget, GLuint texture)
+{
+    int slot = hostTextureTargetToSlot(hostTarget);
+    if (slot < 0) return;
+    m_tex.activeUnit->lastEncodedTexture[slot] = texture;
+    m_tex.activeUnit->lastEncodedTextureValid[slot] = true;
+}
+
 void GLClientState::enableTextureTarget(GLenum target)
 {
     switch (target) {
@@ -1384,7 +1403,10 @@ void GLClientState::enableTextureTarget(GLenum target)
         m_tex.activeUnit->enables |= (1u << TEXTURE_2D);
         break;
     case GL_TEXTURE_EXTERNAL_OES:
-        m_tex.activeUnit->enables |= (1u << TEXTURE_EXTERNAL);
+        if (!(m_tex.activeUnit->enables & (1u << TEXTURE_EXTERNAL))) {
+            m_tex.activeUnit->enables |= (1u << TEXTURE_EXTERNAL);
+            ++m_externalTextureEnabledCount;
+        }
         break;
     }
 }
@@ -1396,7 +1418,12 @@ void GLClientState::disableTextureTarget(GLenum target)
         m_tex.activeUnit->enables &= ~(1u << TEXTURE_2D);
         break;
     case GL_TEXTURE_EXTERNAL_OES:
-        m_tex.activeUnit->enables &= ~(1u << TEXTURE_EXTERNAL);
+        if (m_tex.activeUnit->enables & (1u << TEXTURE_EXTERNAL)) {
+            m_tex.activeUnit->enables &= ~(1u << TEXTURE_EXTERNAL);
+            if (m_externalTextureEnabledCount > 0) {
+                --m_externalTextureEnabledCount;
+            }
+        }
         break;
     }
 }
@@ -2102,21 +2129,30 @@ void GLClientState::deleteTextures(GLsizei n, const GLuint* textures)
     // - could swap deleted textures to the end and re-sort.
     TextureRec* texrec;
     for (const GLuint* texture = textures; texture != textures + n; texture++) {
-        AutoWriteLock guard(m_tex.textureRecs->lock);
-        texrec = getTextureRecPtrLocked(*texture);
-        if (texrec && texrec->dims) {
-            delete [] texrec->dims;
+        if (*texture == 0) {
+            continue;
         }
-        if (texrec) {
-            m_tex.textureRecs->map.erase(*texture);
-            for (TextureUnit* unit = m_tex.unit;
-                 unit != m_tex.unit + MAX_TEXTURE_UNITS;
-                 unit++)
-            {
-                if (unit->texture[TEXTURE_2D] == *texture) {
-                    unit->texture[TEXTURE_2D] = 0;
-                } else if (unit->texture[TEXTURE_EXTERNAL] == *texture) {
-                    unit->texture[TEXTURE_EXTERNAL] = 0;
+        {
+            AutoWriteLock guard(m_tex.textureRecs->lock);
+            texrec = getTextureRecPtrLocked(*texture);
+            if (texrec && texrec->dims) {
+                delete [] texrec->dims;
+            }
+            if (texrec) {
+                m_tex.textureRecs->map.erase(*texture);
+            }
+        }
+        for (TextureUnit* unit = m_tex.unit;
+             unit != m_tex.unit + MAX_TEXTURE_UNITS;
+             unit++)
+        {
+            for (int slot = 0; slot < TEXTURE_TARGET_COUNT; ++slot) {
+                if (unit->texture[slot] == *texture) {
+                    unit->texture[slot] = 0;
+                }
+                if (unit->lastEncodedTexture[slot] == *texture) {
+                    unit->lastEncodedTexture[slot] = 0;
+                    unit->lastEncodedTextureValid[slot] = false;
                 }
             }
         }
@@ -2390,9 +2426,10 @@ int GLClientState::getMaxDrawBuffers() const {
 #define UNIFORM_VALIDATION_INLINING
 
 void GLClientState::validateUniform(bool isFloat, bool isUnsigned, GLint columns, GLint rows, GLint location, GLsizei count, GLenum* err) {
+    if (m_noError) return;
     UNIFORM_VALIDATION_ERR_COND(!m_currentProgram && !m_currentShaderProgram, GL_INVALID_OPERATION);
     if (-1 == location) return;
-    auto info = currentUniformValidationInfo.get_const(location);
+    auto info = currentUniformValidationInfo ? currentUniformValidationInfo->get_const(location) : nullptr;
     UNIFORM_VALIDATION_ERR_COND(!info || !info->valid, GL_INVALID_OPERATION);
     UNIFORM_VALIDATION_ERR_COND(static_cast<uint32_t>(columns) != info->columns ||
                                 static_cast<uint32_t>(rows) != info->rows, GL_INVALID_OPERATION);
@@ -2409,7 +2446,7 @@ void GLClientState::validateUniform(bool isFloat, bool isUnsigned, GLint columns
 }
 
 bool GLClientState::isAttribIndexUsedByProgram(int index) {
-    auto info = currentAttribValidationInfo.get_const(index);
+    auto info = currentAttribValidationInfo ? currentAttribValidationInfo->get_const(index) : nullptr;
     if (!info) return false;
     if (!info->validInProgram) return false;
     return true;

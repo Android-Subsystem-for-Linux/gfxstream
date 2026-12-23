@@ -45,8 +45,10 @@ public:
                EGLint profile_mask,
                ObjectNameManager* mngr,
                gfxstream::Stream* stream,
-               EglOS::Context* shareNativeCtx = nullptr);
+               EglOS::Context* shareNativeCtx = nullptr,
+               bool noError = false);
     bool usingSurface(SurfacePtr surface);
+    bool isNoError() const { return m_noError; }
     EglOS::Context* nativeType() const { return m_native.get(); }
     bool getAttrib(EGLint attrib, EGLint* value);
     const SurfacePtr& read() const { return m_read; };
@@ -75,6 +77,7 @@ private:
     ObjectNameManager* m_mngr = nullptr;
     unsigned int m_hndl = 0;
     EGLint m_profileMask = 0;
+    bool m_noError = false;
 };
 
 #endif

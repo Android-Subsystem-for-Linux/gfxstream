@@ -34446,6 +34446,251 @@ size_t gles2_decoder_context_t::decode(void *buf, size_t len, IOStream *stream, 
 			gfxstream::base::endTrace();
 			break;
 		}
+		case OP_glBufferStorageEXT: {
+			gfxstream::base::beginTrace("glBufferStorageEXT decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizeiptr var_size = Unpack<GLsizeiptr,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_data __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			if (packetLen - curOffset - 4 < size_data) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			InputBuffer inptr_data(ptr + curOffset + 4, size_data);
+			curOffset += 4 + static_cast<size_t>(size_data);
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLbitfield var_flags = Unpack<GLbitfield,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageEXT");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBufferStorageEXT: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (var_size > 0 && (size_data == 0 || static_cast<uint64_t>(var_size) <= size_data));
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageEXT");
+				}
+			}
+			const bool decoderBuffersAllocated = true && (size_data == 0 || inptr_data.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageEXT failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glBufferStorageEXT");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBufferStorageEXT", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBufferStorageEXT(target:0x%08x size:0x%08lx data:%p(%u) flags:0x%08x )", stream, var_target, var_size, (const GLvoid*)(inptr_data.get()), size_data, var_flags);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+			} else {
+			this->glBufferStorageEXT(var_target, var_size, size_data == 0 ? nullptr : (const GLvoid*)(inptr_data.get()), var_flags);
+			}
+			SET_LASTCALL("glBufferStorageEXT");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glBufferStorageExternalBlobAEMU: {
+			gfxstream::base::beginTrace("glBufferStorageExternalBlobAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLenum var_target = Unpack<GLenum,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLsizeiptr var_size = Unpack<GLsizeiptr,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLbitfield var_flags = Unpack<GLbitfield,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_outBlobId __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (packetLen - curOffset < 4) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			uint32_t size_outAlignedSize __attribute__((unused)) = Unpack<uint32_t,uint32_t>(ptr + curOffset);
+			curOffset += 4;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glBufferStorageExternalBlobAEMU: GL checksumCalculator failure\n");
+			}
+			const bool decoderParamsValid = (var_size > 0 && size_outBlobId >= sizeof(GLuint64) && size_outAlignedSize >= sizeof(GLuint64));
+			if (!decoderParamsValid) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU invalid buffer/size parameters\n");
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+			}
+			size_t totalTmpSize = size_outBlobId;
+			totalTmpSize += size_outAlignedSize;
+			totalTmpSize += sizeof(GLenum);
+			totalTmpSize += checksumSize;
+			unsigned char *tmpBuf = stream->alloc(totalTmpSize);
+			if (!tmpBuf) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU failed to allocate %zu reply bytes\n", totalTmpSize);
+				gfxstream::base::endTrace();
+				return ptr - (unsigned char*)buf;
+			}
+			OutputBuffer outptr_outBlobId(&tmpBuf[0], size_outBlobId);
+			OutputBuffer outptr_outAlignedSize(&tmpBuf[0 + size_outBlobId], size_outAlignedSize);
+			const bool decoderBuffersAllocated = true && (size_outBlobId == 0 || outptr_outBlobId.get() != nullptr) && (size_outAlignedSize == 0 || outptr_outAlignedSize.get() != nullptr);
+			if (!decoderBuffersAllocated) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glBufferStorageExternalBlobAEMU failed to allocate aligned buffer copies\n");
+				if (this->onOutOfMemory) {
+					this->onOutOfMemory(this, "OP_glBufferStorageExternalBlobAEMU");
+				}
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glBufferStorageExternalBlobAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glBufferStorageExternalBlobAEMU(target:0x%08x size:0x%08lx flags:0x%08x outBlobId:%p(%u) outAlignedSize:%p(%u) )", stream, var_target, var_size, var_flags, (GLuint64*)(outptr_outBlobId.get()), size_outBlobId, (GLuint64*)(outptr_outAlignedSize.get()), size_outAlignedSize);
+			if (!(decoderParamsValid && decoderBuffersAllocated)) {
+				GLenum decoder_check_retval = (GL_INVALID_VALUE);
+				std::memcpy(&tmpBuf[0 + size_outBlobId + size_outAlignedSize], &decoder_check_retval, sizeof(GLenum));
+			} else {
+			GLenum function_call_retval = 			this->glBufferStorageExternalBlobAEMU(var_target, var_size, var_flags, (GLuint64*)(outptr_outBlobId.get()), (GLuint64*)(outptr_outAlignedSize.get()));
+			std::memcpy(&tmpBuf[0 + size_outBlobId + size_outAlignedSize], &function_call_retval, sizeof(GLenum));
+			outptr_outBlobId.flush();
+			outptr_outAlignedSize.flush();
+			}
+			if (useChecksum) {
+				ChecksumCalculatorThreadInfo::writeChecksum(checksumCalc, &tmpBuf[0], totalTmpSize - checksumSize, &tmpBuf[totalTmpSize - checksumSize], checksumSize);
+			}
+			stream->flush();
+			SET_LASTCALL("glBufferStorageExternalBlobAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
+		case OP_glReleaseExternalBlobAEMU: {
+			gfxstream::base::beginTrace("glReleaseExternalBlobAEMU decode");
+			size_t curOffset = 8;
+			if (packetLen - curOffset < 8) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReleaseExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReleaseExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+			}
+			GLuint64 var_blobId = Unpack<GLuint64,uint64_t>(ptr + curOffset);
+			curOffset += 8;
+			if (useChecksum) {
+				if (packetLen - curOffset < checksumSize) {
+				GFXSTREAM_ERROR("gles2_decoder_context_t::decode: OP_glReleaseExternalBlobAEMU truncated packet (packetLen=%u, curOffset=%zu)\n", packetLen, curOffset);
+				if (this->onInvalidParam) {
+					this->onInvalidParam(this, "OP_glReleaseExternalBlobAEMU");
+				}
+				gfxstream::base::endTrace();
+				break;
+				}
+				ChecksumCalculatorThreadInfo::validOrDie(checksumCalc, ptr, curOffset, ptr + curOffset, checksumSize,
+					"gles2_decoder_context_t::decode, OP_glReleaseExternalBlobAEMU: GL checksumCalculator failure\n");
+			}
+#ifdef CHECK_GL_ERRORS
+			GLint err = this->glGetError();
+			if (err) {
+				GFXSTREAM_ERROR("gles2 Error (pre-call): 0x%X before glReleaseExternalBlobAEMU", err);
+			}
+#endif  // ifdef CHECK_GL_ERRORS
+			DECODER_DEBUG_LOG("gles2(%p): glReleaseExternalBlobAEMU(blobId:0x%016lx )", stream, var_blobId);
+			this->glReleaseExternalBlobAEMU(var_blobId);
+			SET_LASTCALL("glReleaseExternalBlobAEMU");
+			gfxstream::base::endTrace();
+			break;
+		}
 		default:
 			return ptr - (unsigned char*)buf;
 		} //switch

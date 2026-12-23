@@ -33,7 +33,12 @@ public:
    GLuint getSize(){return m_size;};
    GLuint getUsage(){return m_usage;};
    GLvoid* getData(){ return m_data;}
+   bool  isImmutable() const { return m_immutable; }
+   GLbitfield getStorageFlags() const { return m_storageFlags; }
+   bool  isExternalBacked() const { return m_externalAhb != nullptr; }
    bool  setBuffer(GLuint size,GLuint usage,const GLvoid* data);
+   bool  setImmutableStorage(GLuint size, GLbitfield flags, const GLvoid* data);
+   bool  setExternalImmutableStorage(GLuint size, GLbitfield flags, void* ahb, uint64_t ahbBytes);
    bool  setSubBuffer(GLuint offset, GLuint size, const GLvoid* data);
    void  getConversions(const RangeList& rIn,RangeList& rOut);
    bool  fullyConverted(){return m_conversionManager.size() == 0;};
@@ -47,6 +52,10 @@ private:
     unsigned char* m_data = nullptr;
     RangeList      m_conversionManager;
     bool           m_wasBound = false;
+    bool           m_immutable = false;
+    GLbitfield     m_storageFlags = 0;
+    void*          m_externalAhb = nullptr;
+    uint64_t       m_externalAhbBytes = 0;
 };
 
 #endif
