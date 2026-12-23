@@ -234,6 +234,10 @@ public:
             EGLint,
             EGLint*) { return EGL_FALSE; }
 
+    virtual EGLint dupNativeFenceFDANDROID(
+            EGLDisplay,
+            EGLSyncKHR) { return EGL_NO_NATIVE_FENCE_FD_ANDROID; }
+
     virtual EGLDisplay getNative() { return (EGLDisplay)0; }
 
     virtual bool releasePbuffer(Surface* pb) = 0;

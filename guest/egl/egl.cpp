@@ -16,6 +16,7 @@
 
 #include <GLES3/gl31.h>
 #include <assert.h>
+#include <limits.h>
 
 #include <poll.h>
 #include <qemu_pipe_bp.h>
@@ -641,6 +642,10 @@ static uint64_t createNativeSync_virtioGpu(
         int importedFd = dup(fd_in);
         if (importedFd < 0) {
             GFXSTREAM_ERROR("Failed to dup imported fd. original: %d errno %d", fd_in, errno);
+            if (sync_handle != 0) {
+                rcEnc->rcDestroySyncKHR(rcEnc, sync_handle);
+            }
+            return 0;
         }
 
         *fd_out = importedFd;
@@ -648,6 +653,28 @@ static uint64_t createNativeSync_virtioGpu(
         if (close(fd_in)) {
             GFXSTREAM_ERROR("Failed to close imported fd. original: %d errno %d", fd_in, errno);
         }
+    } else if (type == EGL_SYNC_NATIVE_FENCE_ANDROID && fd_in < 0 && thread_handle == 1ULL) {
+        // Host exported a real kernel sync_file FD into ExternalObjectManager;
+        // acquire it directly with kShareableOut (zero SyncThread/eventfd hop).
+        struct VirtGpuExecBuffer exec = {};
+        struct gfxstreamAcquireSync acquireSync = {};
+        acquireSync.hdr.opCode = GFXSTREAM_ACQUIRE_SYNC;
+        acquireSync.syncId = sync_handle;
+
+        VirtGpuDevice* instance = VirtGpuDevice::getInstance();
+        exec.command = static_cast<void*>(&acquireSync);
+        exec.command_size = sizeof(acquireSync);
+        exec.flags = static_cast<enum VirtGpuExecBufferFlags>(kFenceOut | kShareableOut);
+        if (instance->execBuffer(exec, /*blob=*/nullptr)) {
+            GFXSTREAM_ERROR("Failed to execbuffer to acquire shareable sync.");
+            if (sync_handle != 0) {
+                rcEnc->rcDestroySyncKHR(rcEnc, sync_handle);
+            }
+            return 0;
+        }
+        *fd_out = static_cast<int>(exec.handle.osHandle);
+
+        DPRINT("virtio-gpu: acquired native sync_file fd=%d", *fd_out);
     } else if (type == EGL_SYNC_NATIVE_FENCE_ANDROID && fd_in < 0) {
         // Export fence fd
         struct VirtGpuExecBuffer exec = { };
@@ -662,6 +689,9 @@ static uint64_t createNativeSync_virtioGpu(
         exec.flags = kFenceOut;
         if (instance->execBuffer(exec, /*blob=*/nullptr)) {
             GFXSTREAM_ERROR("Failed to execbuffer to create sync.");
+            if (sync_handle != 0) {
+                rcEnc->rcDestroySyncKHR(rcEnc, sync_handle);
+            }
             return 0;
         }
         *fd_out = exec.handle.osHandle;
@@ -1284,33 +1314,35 @@ EGLSurface eglCreatePbufferSurface(EGLDisplay dpy, EGLConfig config, const EGLin
     int32_t h = 0;
     EGLint texFormat = EGL_NO_TEXTURE;
     EGLint texTarget = EGL_NO_TEXTURE;
-    while (attrib_list[0] != EGL_NONE) {
-        switch (attrib_list[0]) {
-            case EGL_WIDTH:
-                w = attrib_list[1];
-                if (w < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
-                break;
-            case EGL_HEIGHT:
-                h = attrib_list[1];
-                if (h < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
-                break;
-            case EGL_TEXTURE_FORMAT:
-                texFormat = attrib_list[1];
-                break;
-            case EGL_TEXTURE_TARGET:
-                texTarget = attrib_list[1];
-                break;
-            // the followings are not supported
-            case EGL_LARGEST_PBUFFER:
-            case EGL_MIPMAP_TEXTURE:
-            case EGL_VG_ALPHA_FORMAT:
-            case EGL_VG_COLORSPACE:
-                break;
-            default:
-                GFXSTREAM_ERROR("Unknown attribute: 0x%x", attrib_list[0]);
-                setErrorReturn(EGL_BAD_ATTRIBUTE, EGL_NO_SURFACE);
-        };
-        attrib_list+=2;
+    if (attrib_list) {
+        while (attrib_list[0] != EGL_NONE) {
+            switch (attrib_list[0]) {
+                case EGL_WIDTH:
+                    w = attrib_list[1];
+                    if (w < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
+                    break;
+                case EGL_HEIGHT:
+                    h = attrib_list[1];
+                    if (h < 0) setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_SURFACE);
+                    break;
+                case EGL_TEXTURE_FORMAT:
+                    texFormat = attrib_list[1];
+                    break;
+                case EGL_TEXTURE_TARGET:
+                    texTarget = attrib_list[1];
+                    break;
+                // the followings are not supported
+                case EGL_LARGEST_PBUFFER:
+                case EGL_MIPMAP_TEXTURE:
+                case EGL_VG_ALPHA_FORMAT:
+                case EGL_VG_COLORSPACE:
+                    break;
+                default:
+                    GFXSTREAM_ERROR("Unknown attribute: 0x%x", attrib_list[0]);
+                    setErrorReturn(EGL_BAD_ATTRIBUTE, EGL_NO_SURFACE);
+            };
+            attrib_list+=2;
+        }
     }
     if (((texFormat == EGL_NO_TEXTURE)&&(texTarget != EGL_NO_TEXTURE)) ||
         ((texFormat != EGL_NO_TEXTURE)&&(texTarget == EGL_NO_TEXTURE))) {
@@ -2352,7 +2384,7 @@ EGLBoolean eglDestroyImageKHR(EGLDisplay dpy, EGLImageKHR img)
 EGLSyncKHR eglCreateSyncKHR(EGLDisplay dpy, EGLenum type,
         const EGLint *attrib_list)
 {
-    VALIDATE_DISPLAY(dpy, EGL_NO_SYNC_KHR);
+    VALIDATE_DISPLAY_INIT(dpy, EGL_NO_SYNC_KHR);
     DPRINT("type for eglCreateSyncKHR: 0x%x", type);
 
     DEFINE_HOST_CONNECTION;
@@ -2438,10 +2470,25 @@ EGLSyncKHR eglCreateSyncKHR(EGLDisplay dpy, EGLenum type,
         eglWaitClient();
     }
 
+    if (rcEnc->hasVirtioGpuNativeSync() || rcEnc->hasNativeSync()) {
+        if (sync_handle == 0 ||
+            (type == EGL_SYNC_NATIVE_FENCE_ANDROID &&
+             rcEnc->hasVirtioGpuNativeSync() && newFenceFd < 0)) {
+            if (newFenceFd >= 0) {
+                close(newFenceFd);
+            }
+            if (sync_handle != 0) {
+                rcEnc->rcDestroySyncKHR(rcEnc, sync_handle);
+            }
+            setErrorReturn(EGL_BAD_ALLOC, EGL_NO_SYNC_KHR);
+        }
+    }
+
     EGLSync_t* syncRes = new EGLSync_t(sync_handle);
 
     if (type == EGL_SYNC_NATIVE_FENCE_ANDROID) {
         syncRes->type = EGL_SYNC_NATIVE_FENCE_ANDROID;
+        syncRes->is_imported_native_fence = (inputFenceFd >= 0);
 
         if (rcEnc->hasVirtioGpuNativeSync()) {
             syncRes->android_native_fence_fd = newFenceFd;
@@ -2467,7 +2514,7 @@ EGLSyncKHR eglCreateSyncKHR(EGLDisplay dpy, EGLenum type,
 
 EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
 {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     if (!eglsync) {
         GFXSTREAM_ERROR("Null sync object!");
@@ -2484,11 +2531,7 @@ EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
     if (sync) {
         DEFINE_HOST_CONNECTION;
         if (rcEnc && (rcEnc->hasVirtioGpuNativeSync() || rcEnc->hasNativeSync())) {
-            if (rcEnc->hasAsyncFrameCommands()) {
-                rcEnc->rcDestroySyncKHRAsync(rcEnc, sync->handle);
-            } else {
-                rcEnc->rcDestroySyncKHR(rcEnc, sync->handle);
-            }
+            rcEnc->rcDestroySyncKHRAsync(rcEnc, sync->handle);
         }
         delete sync;
     }
@@ -2496,10 +2539,67 @@ EGLBoolean eglDestroySyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync)
     return EGL_TRUE;
 }
 
+static EGLint pollNativeFenceFd(int fd, EGLTimeKHR timeoutNs) {
+    if (timeoutNs == 0) {
+        struct pollfd pfd = {};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        int ret;
+        do {
+            ret = poll(&pfd, 1, 0);
+        } while (ret < 0 && errno == EINTR);
+        if (ret > 0) return EGL_CONDITION_SATISFIED_KHR;
+        if (ret == 0) return EGL_TIMEOUT_EXPIRED_KHR;
+        return EGL_FALSE;
+    }
+
+    const bool infinite = (timeoutNs == EGL_FOREVER_KHR);
+    uint64_t deadlineNs = 0;
+    if (!infinite) {
+        struct timespec now = {};
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1000000000ULL +
+                               static_cast<uint64_t>(now.tv_nsec);
+        deadlineNs = (timeoutNs > UINT64_MAX - nowNs) ? UINT64_MAX : (nowNs + timeoutNs);
+    }
+
+    for (;;) {
+        int timeoutMs = -1;
+        if (!infinite) {
+            struct timespec now = {};
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1000000000ULL +
+                                   static_cast<uint64_t>(now.tv_nsec);
+            if (nowNs >= deadlineNs) {
+                timeoutMs = 0;
+            } else {
+                const uint64_t remNs = deadlineNs - nowNs;
+                const uint64_t remMs = (remNs + 999999ULL) / 1000000ULL;
+                timeoutMs = remMs > static_cast<uint64_t>(INT_MAX) ? INT_MAX
+                                                                   : static_cast<int>(remMs);
+            }
+        }
+        struct pollfd pfd = {};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        int ret = poll(&pfd, 1, timeoutMs);
+        if (ret > 0) {
+            return EGL_CONDITION_SATISFIED_KHR;
+        }
+        if (ret == 0) {
+            return EGL_TIMEOUT_EXPIRED_KHR;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        return EGL_FALSE;
+    }
+}
+
 EGLint eglClientWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags,
         EGLTimeKHR timeout)
 {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     if (!eglsync) {
         GFXSTREAM_ERROR("Null sync object!");
@@ -2511,6 +2611,22 @@ EGLint eglClientWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags,
     DPRINT("sync=0x%lx (handle=0x%lx) flags=0x%x timeout=0x%llx",
            sync, sync->handle, flags, timeout);
 
+    if (sync->status == EGL_SIGNALED_KHR) {
+        return EGL_CONDITION_SATISFIED_KHR;
+    }
+
+    if (sync->android_native_fence_fd >= 0) {
+        if ((flags & EGL_SYNC_FLUSH_COMMANDS_BIT_KHR) && getEGLThreadInfo()->currentContext) {
+            DEFINE_HOST_CONNECTION;
+            hostCon->flush();
+        }
+        EGLint retval = pollNativeFenceFd(sync->android_native_fence_fd, timeout);
+        if (retval == EGL_CONDITION_SATISFIED_KHR) {
+            sync->status = EGL_SIGNALED_KHR;
+        }
+        return retval;
+    }
+
     DEFINE_HOST_CONNECTION;
 
     EGLint retval;
@@ -2520,25 +2636,16 @@ EGLint eglClientWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags,
     } else {
         retval = EGL_CONDITION_SATISFIED_KHR;
     }
-    EGLint res_status;
-    switch (sync->type) {
-        case EGL_SYNC_FENCE_KHR:
-            res_status = EGL_SIGNALED_KHR;
-            break;
-        case EGL_SYNC_NATIVE_FENCE_ANDROID:
-            res_status = EGL_SYNC_NATIVE_FENCE_SIGNALED_ANDROID;
-            break;
-        default:
-            res_status = EGL_SIGNALED_KHR;
+    if (retval == EGL_CONDITION_SATISFIED_KHR) {
+        sync->status = EGL_SIGNALED_KHR;
     }
-    sync->status = res_status;
     return retval;
 }
 
 EGLBoolean eglGetSyncAttribKHR(EGLDisplay dpy, EGLSyncKHR eglsync,
         EGLint attribute, EGLint *value)
 {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     EGLSync_t* sync = (EGLSync_t*)eglsync;
 
@@ -2558,6 +2665,13 @@ EGLBoolean eglGetSyncAttribKHR(EGLDisplay dpy, EGLSyncKHR eglsync,
         if (sync->status == EGL_SIGNALED_KHR) {
             *value = sync->status;
             return EGL_TRUE;
+        } else if (sync->android_native_fence_fd >= 0) {
+            if (pollNativeFenceFd(sync->android_native_fence_fd, 0) ==
+                EGL_CONDITION_SATISFIED_KHR) {
+                sync->status = EGL_SIGNALED_KHR;
+            }
+            *value = sync->status;
+            return EGL_TRUE;
         } else {
             // ask the host again
             DEFINE_HOST_CONNECTION;
@@ -2571,7 +2685,9 @@ EGLBoolean eglGetSyncAttribKHR(EGLDisplay dpy, EGLSyncKHR eglsync,
         }
     }
     case EGL_SYNC_CONDITION_KHR:
-        *value = EGL_SYNC_PRIOR_COMMANDS_COMPLETE_KHR;
+        *value = (sync->type == EGL_SYNC_NATIVE_FENCE_ANDROID)
+            ? EGL_SYNC_NATIVE_FENCE_SIGNALED_ANDROID
+            : EGL_SYNC_PRIOR_COMMANDS_COMPLETE_KHR;
         return EGL_TRUE;
     default:
         setErrorReturn(EGL_BAD_ATTRIBUTE, EGL_FALSE);
@@ -2584,16 +2700,17 @@ int eglDupNativeFenceFDANDROID(EGLDisplay dpy, EGLSyncKHR eglsync) {
     DPRINT("call");
 
     EGLSync_t* sync = (EGLSync_t*)eglsync;
-    if (sync && sync->android_native_fence_fd >= 0) {
+    if (sync && sync->type == EGL_SYNC_NATIVE_FENCE_ANDROID &&
+        sync->android_native_fence_fd >= 0) {
         int res = dup(sync->android_native_fence_fd);
         return res;
     } else {
-        return -1;
+        setErrorReturn(EGL_BAD_PARAMETER, EGL_NO_NATIVE_FENCE_FD_ANDROID);
     }
 }
 
 EGLint eglWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags) {
-    (void)dpy;
+    VALIDATE_DISPLAY_INIT(dpy, EGL_FALSE);
 
     if (!eglsync) {
         GFXSTREAM_ERROR("Null sync object!");
@@ -2605,9 +2722,21 @@ EGLint eglWaitSyncKHR(EGLDisplay dpy, EGLSyncKHR eglsync, EGLint flags) {
         setErrorReturn(EGL_BAD_PARAMETER, EGL_FALSE);
     }
 
+    EGLSync_t* sync = (EGLSync_t*)eglsync;
+    if (sync->is_imported_native_fence && sync->android_native_fence_fd >= 0) {
+        if (sync->status != EGL_SIGNALED_KHR) {
+            EGLint waitRes = pollNativeFenceFd(sync->android_native_fence_fd, EGL_FOREVER_KHR);
+            if (waitRes == EGL_CONDITION_SATISFIED_KHR) {
+                sync->status = EGL_SIGNALED_KHR;
+            } else {
+                setErrorReturn(EGL_BAD_PARAMETER, EGL_FALSE);
+            }
+        }
+        return EGL_TRUE;
+    }
+
     DEFINE_HOST_CONNECTION;
     if (rcEnc->hasVirtioGpuNativeSync() || rcEnc->hasNativeSyncV3()) {
-        EGLSync_t* sync = (EGLSync_t*)eglsync;
         rcEnc->rcWaitSyncKHR(rcEnc, sync->handle, flags);
     }
 

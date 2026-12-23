@@ -35,6 +35,7 @@
 #include "gfxstream/common/logging.h"
 #include "gfxstream/host/astc_cpu_decompressor.h"
 #include "gfxstream/host/ChecksumCalculatorThreadInfo.h"
+#include "gfxstream/host/external_object_manager.h"
 #include "gfxstream/host/tracing.h"
 #include "gfxstream/host/gl_enums.h"
 #include "gfxstream/host/gfxstream_format.h"
@@ -1136,15 +1137,33 @@ static void rcCreateSyncKHR(EGLenum type,
 
     FrameBuffer* fb = FrameBuffer::getFB();
 
+    bool hasInputFenceFd = false;
+    if (type == EGL_SYNC_NATIVE_FENCE_ANDROID && attribs && num_attribs >= 2 * sizeof(EGLint)) {
+        const uint32_t count = num_attribs / sizeof(EGLint);
+        for (uint32_t i = 0; i + 1 < count; i += 2) {
+            if (attribs[i] == EGL_SYNC_NATIVE_FENCE_FD_ANDROID &&
+                attribs[i + 1] != EGL_NO_NATIVE_FENCE_FD_ANDROID) {
+                hasInputFenceFd = true;
+                break;
+            }
+        }
+    }
+    const bool allowNativeFenceExport =
+        !hasInputFenceFd && type == EGL_SYNC_NATIVE_FENCE_ANDROID;
+
     fb->createEmulatedEglFenceSync(type,
                                    destroyWhenSignaled,
                                    outSync,
-                                   outSyncThread);
+                                   outSyncThread,
+                                   allowNativeFenceExport);
 
     RenderThreadInfo* tInfo = RenderThreadInfo::get();
-    if (fb->hasEmulationGl() && tInfo && outSync && shouldEnableVsyncGatedSyncFences(fb->getFeatures())) {
-        auto fenceSync = reinterpret_cast<EmulatedEglFenceSync*>(outSync);
-        fenceSync->setIsCompositionFence(tInfo->m_isCompositionThread);
+    if (fb->hasEmulationGl() && tInfo && outSync && !destroyWhenSignaled &&
+        shouldEnableVsyncGatedSyncFences(fb->getFeatures())) {
+        auto fenceSync = EmulatedEglFenceSync::getFromHandle(*outSync);
+        if (fenceSync) {
+            fenceSync->setIsCompositionFence(tInfo->m_isCompositionThread);
+        }
     }
 }
 
@@ -1186,7 +1205,7 @@ static EGLint rcClientWaitSyncKHR(uint64_t handle,
         // This context is then cleaned up when the render thread exits.
     }
 
-    return fenceSync->wait(timeout);
+    return fenceSync->wait(timeout, flags & EGL_SYNC_FLUSH_COMMANDS_BIT_KHR);
 }
 
 static void rcWaitSyncKHR(uint64_t handle,
@@ -1222,6 +1241,10 @@ static void rcWaitSyncKHR(uint64_t handle,
 }
 
 static int rcDestroySyncKHR(uint64_t handle) {
+    if (RenderThreadInfo* const rtInfo = RenderThreadInfo::get();
+        rtInfo && rtInfo->m_virtioGpuCtxId != 0) {
+        ExternalObjectManager::get()->removeSyncDescriptorInfo(rtInfo->m_virtioGpuCtxId, handle);
+    }
     EmulatedEglFenceSync* fenceSync = EmulatedEglFenceSync::getFromHandle(handle);
     if (!fenceSync) return 0;
     fenceSync->decRef();

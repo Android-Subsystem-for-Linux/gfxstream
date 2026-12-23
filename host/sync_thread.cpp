@@ -226,7 +226,7 @@ void SyncThread::doSyncWait(EmulatedEglFenceSync* fenceSync, std::function<void(
     EGLint wait_result = 0x0;
 
     DPRINT("wait on sync obj: %p", fenceSync);
-    wait_result = fenceSync->wait(kDefaultTimeoutNsecs);
+    wait_result = fenceSync->wait(kDefaultTimeoutNsecs, /*flags=*/0);
 
     DPRINT(
         "done waiting, with wait result=0x%x. "

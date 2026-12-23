@@ -112,6 +112,22 @@ std::unique_ptr<EmulatedEglFenceSync> EmulatedEglFenceSync::create(
                                  destroyWhenSignaled));
 }
 
+// static
+std::unique_ptr<EmulatedEglFenceSync> EmulatedEglFenceSync::createFromExisting(
+        EGLDisplay display,
+        EGLSyncKHR sync,
+        bool hasNativeFence,
+        bool destroyWhenSignaled) {
+    if (sync == EGL_NO_SYNC_KHR) {
+        return nullptr;
+    }
+    return std::unique_ptr<EmulatedEglFenceSync>(
+        new EmulatedEglFenceSync(display,
+                                 sync,
+                                 hasNativeFence,
+                                 destroyWhenSignaled));
+}
+
 EmulatedEglFenceSync::EmulatedEglFenceSync(EGLDisplay display,
                                            EGLSyncKHR sync,
                                            bool hasNativeFence,
@@ -136,11 +152,11 @@ EmulatedEglFenceSync::~EmulatedEglFenceSync() {
     removeFromRegistry();
 }
 
-EGLint EmulatedEglFenceSync::wait(uint64_t timeout) {
+EGLint EmulatedEglFenceSync::wait(uint64_t timeout, EGLint flags) {
     incRef();
     EGLint wait_res =
         s_egl.eglClientWaitSyncKHR(mDisplay, mSync,
-                                   EGL_SYNC_FLUSH_COMMANDS_BIT_KHR,
+                                   flags & EGL_SYNC_FLUSH_COMMANDS_BIT_KHR,
                                    timeout);
     decRef();
     return wait_res;
