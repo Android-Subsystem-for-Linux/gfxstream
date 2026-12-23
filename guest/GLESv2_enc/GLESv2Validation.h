@@ -23,6 +23,7 @@
 
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 
 #include "GL2Encoder.h"
 
@@ -89,12 +90,12 @@ bool allowedFace(GLenum face);
 bool allowedFunc(GLenum func);
 bool allowedStencilOp(GLenum op);
 bool allowedBlendEquation(GLenum eq);
-bool allowedBlendFunc(GLenum func);
+bool allowedBlendFunc(GL2Encoder* ctx, GLenum func);
 
 bool allowedCullFace(GLenum mode);
 bool allowedFrontFace(GLenum mode);
 
-bool allowedEnable(int majorVersion, int minorVersion, GLenum mode);
+bool allowedEnable(GL2Encoder* ctx, GLenum mode);
 
 bool allowedGetShader(GLenum pname);
 
@@ -110,8 +111,8 @@ bool allowedGetVertexAttrib(GLenum pname) ;
 
 bool allowedGetRenderbufferParameter(GLenum pname);
 
-bool allowedQueryTarget(GLenum target);
-bool allowedQueryParam(GLenum pname);
+bool allowedQueryTarget(GL2Encoder* ctx, GLenum target);
+bool allowedQueryParam(GL2Encoder* ctx, GLenum pname);
 bool allowedQueryObjectParam(GLenum pname);
 
 bool allowedGetSyncParam(GLenum pname);

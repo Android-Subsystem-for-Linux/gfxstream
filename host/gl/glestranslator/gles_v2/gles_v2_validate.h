@@ -21,6 +21,7 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 #include "common/gles_validate.h"
 
 struct GLESv2Validate : public GLESvalidate {
@@ -31,6 +32,7 @@ struct GLESv2Validate : public GLESvalidate {
     static bool bufferTarget(GLEScontext* ctx, GLenum target);
     static bool bufferUsage(GLEScontext* ctx, GLenum usage);
     static bool bufferParam(GLEScontext* ctx, GLenum pname);
+    static bool drawMode(GLenum mode);
     static bool blendEquationMode(GLEScontext* ctx, GLenum mode);
     static bool blendSrc(GLenum s);
     static bool blendDst(GLenum d);

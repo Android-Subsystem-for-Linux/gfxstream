@@ -962,12 +962,24 @@ egl_pbuffer_surface_t* egl_pbuffer_surface_t::create(EGLDisplay dpy,
 
 // Required for Skia.
 static const char kOESEGLImageExternalEssl3[] = "GL_OES_EGL_image_external_essl3";
+// Core in GLES 3.0+; advertise explicitly for Wayland compositors and GLES2-era clients.
+static const char kEXTUnpackSubimage[] = "GL_EXT_unpack_subimage";
+static const char kOESMapbuffer[] = "GL_OES_mapbuffer";
 
 static bool sWantES30OrAbove(const char* exts) {
     if (strstr(exts, kGLESMaxVersion_3_0) ||
         strstr(exts, kGLESMaxVersion_3_1) ||
         strstr(exts, kGLESMaxVersion_3_2)) {
         return true;
+    }
+    return false;
+}
+
+static bool hasExtension(const std::vector<std::string>& exts, const char* target) {
+    for (const std::string& ext : exts) {
+        if (ext == target) {
+            return true;
+        }
     }
     return false;
 }
@@ -1017,10 +1029,24 @@ static std::vector<std::string> getExtStringArray() {
     while (extEnd < hostStrLen) {
         if (hostStr[extEnd] == ' ') {
             int extSz = extEnd - extStart;
-            res.push_back(std::string(hostStr + extStart, extSz));
+            if (extSz > 0) {
+                res.push_back(std::string(hostStr + extStart, extSz));
+            }
             extStart = extEnd + 1;
         }
         extEnd++;
+    }
+    if (extStart < hostStrLen) {
+        res.push_back(std::string(hostStr + extStart, hostStrLen - extStart));
+    }
+
+    if (tInfo->currentContext->majorVersion >= 3 && sWantES30OrAbove(hostStr)) {
+        if (!hasExtension(res, kEXTUnpackSubimage)) {
+            res.push_back(kEXTUnpackSubimage);
+        }
+        if (!hasExtension(res, kOESMapbuffer)) {
+            res.push_back(kOESMapbuffer);
+        }
     }
 
     tInfo->currentContext->extensionStringArray = res;
@@ -1874,7 +1900,7 @@ EGLContext eglCreateContext(EGLDisplay dpy, EGLConfig config, EGLContext share_c
         rcMajorVersion = 4;
     }
     if (majorVersion == 3 && minorVersion == 2) {
-        rcMajorVersion = 4;
+        rcMajorVersion = 5;
     }
     const uint32_t configIndex = noConfig
             ? kNoConfigContextIndex

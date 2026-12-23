@@ -598,6 +598,10 @@ private:
     BoundTargetInfo mBoundQueryValidity_AnySamplesPassedConservative;
     // GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN
     BoundTargetInfo mBoundQueryValidity_TransformFeedbackPrimitivesWritten;
+    // GL_PRIMITIVES_GENERATED
+    BoundTargetInfo mBoundQueryValidity_PrimitivesGenerated;
+    // GL_TIME_ELAPSED_EXT
+    BoundTargetInfo mBoundQueryValidity_TimeElapsed;
 
     // Dirty maps
     DirtyMap mHostMappedBufferDirty;
@@ -660,6 +664,8 @@ private:
         TEXTURE_3D = 4,
         TEXTURE_2D_MULTISAMPLE = 5,
         TEXTURE_BUFFER = 6,
+        TEXTURE_CUBE_MAP_ARRAY = 7,
+        TEXTURE_2D_MULTISAMPLE_ARRAY = 8,
         TEXTURE_TARGET_COUNT
     };
     struct TextureUnit {

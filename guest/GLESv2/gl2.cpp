@@ -119,12 +119,64 @@ void glEGLImageTargetRenderbufferStorageOES(void *self, GLenum target, GLeglImag
     return;
 }
 
+extern "C" void glGetBufferPointervOES(GLenum target, GLenum pname, GLvoid** params)
+{
+    glGetBufferPointerv(target, pname, params);
+}
+
+extern "C" void glGenQueriesEXT(GLsizei n, GLuint* ids)
+{
+    glGenQueries(n, ids);
+}
+
+extern "C" void glDeleteQueriesEXT(GLsizei n, const GLuint* ids)
+{
+    glDeleteQueries(n, ids);
+}
+
+extern "C" GLboolean glIsQueryEXT(GLuint id)
+{
+    return glIsQuery(id);
+}
+
+extern "C" void glBeginQueryEXT(GLenum target, GLuint id)
+{
+    glBeginQuery(target, id);
+}
+
+extern "C" void glEndQueryEXT(GLenum target)
+{
+    glEndQuery(target);
+}
+
+extern "C" void glGetQueryivEXT(GLenum target, GLenum pname, GLint* params)
+{
+    glGetQueryiv(target, pname, params);
+}
+
 void * getProcAddress(const char * procname)
 {
     // search in GL function table
     for (int i=0; i<gl2_num_funcs; i++) {
         if (!strcmp(gl2_funcs_by_name[i].name, procname)) {
             return gl2_funcs_by_name[i].proc;
+        }
+    }
+    static const struct {
+        const char* name;
+        void* proc;
+    } kExtAliases[] = {
+        {"glGetBufferPointervOES", (void*)glGetBufferPointervOES},
+        {"glGenQueriesEXT", (void*)glGenQueriesEXT},
+        {"glDeleteQueriesEXT", (void*)glDeleteQueriesEXT},
+        {"glIsQueryEXT", (void*)glIsQueryEXT},
+        {"glBeginQueryEXT", (void*)glBeginQueryEXT},
+        {"glEndQueryEXT", (void*)glEndQueryEXT},
+        {"glGetQueryivEXT", (void*)glGetQueryivEXT},
+    };
+    for (const auto& alias : kExtAliases) {
+        if (!strcmp(alias.name, procname)) {
+            return alias.proc;
         }
     }
     return NULL;

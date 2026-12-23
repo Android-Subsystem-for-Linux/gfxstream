@@ -23,9 +23,20 @@
 #ifndef GL_CLAMP_TO_BORDER
 #define GL_CLAMP_TO_BORDER 0x812D
 #endif
+#ifndef GL_TEXTURE_LOD_BIAS_QCOM
+#define GL_TEXTURE_LOD_BIAS_QCOM 0x8501
+#endif
 
 #define LIST_VALID_TEX_INTERNALFORMATS(f) \
     f(GL_BGRA8_EXT) \
+    f(GL_R16_EXT) \
+    f(GL_RG16_EXT) \
+    f(GL_RGB16_EXT) \
+    f(GL_RGBA16_EXT) \
+    f(GL_R16_SNORM_EXT) \
+    f(GL_RG16_SNORM_EXT) \
+    f(GL_RGB16_SNORM_EXT) \
+    f(GL_RGBA16_SNORM_EXT) \
     f(GL_R8) \
     f(GL_R8_SNORM) \
     f(GL_R16F) \
@@ -202,6 +213,14 @@
 
 #define LIST_VALID_TEXFORMAT_COMBINATIONS(f) \
     f(GL_BGRA8_EXT, GL_BGRA_EXT, GL_UNSIGNED_BYTE) \
+    f(GL_R16_EXT, GL_RED, GL_UNSIGNED_SHORT) \
+    f(GL_RG16_EXT, GL_RG, GL_UNSIGNED_SHORT) \
+    f(GL_RGB16_EXT, GL_RGB, GL_UNSIGNED_SHORT) \
+    f(GL_RGBA16_EXT, GL_RGBA, GL_UNSIGNED_SHORT) \
+    f(GL_R16_SNORM_EXT, GL_RED, GL_SHORT) \
+    f(GL_RG16_SNORM_EXT, GL_RG, GL_SHORT) \
+    f(GL_RGB16_SNORM_EXT, GL_RGB, GL_SHORT) \
+    f(GL_RGBA16_SNORM_EXT, GL_RGBA, GL_SHORT) \
     f(GL_R8, GL_RED, GL_UNSIGNED_BYTE) \
     f(GL_R8_SNORM, GL_RED, GL_BYTE) \
     f(GL_R16F, GL_RED, GL_FLOAT) \
@@ -489,6 +508,10 @@ bool rboFormat(GL2Encoder* ctx, GLenum internalformat) {
         return glesMajorVersion >= 3 && ctx->hasExtension("GL_EXT_color_buffer_float");
     case GL_RGB16F:
         return glesMajorVersion >= 3 && ctx->hasExtension("GL_EXT_color_buffer_half_float");
+    case GL_R16_EXT:
+    case GL_RG16_EXT:
+    case GL_RGBA16_EXT:
+        return glesMajorVersion >= 3 && ctx->getExtensions().textureNorm16EXT;
         // dEQP expects GL_FRAMEBUFFER_UNSUPPORTED or GL_FRAMEBUFFER_COMPLETE
         // for this format
         // These formats are OK
@@ -687,6 +710,9 @@ bool textureTarget(GL2Encoder* ctx, GLenum target) {
         return glesMajorVersion >= 3 && glesMinorVersion >= 1;
     case GL_TEXTURE_BUFFER_OES:
         return  ctx->es32Plus() || ctx->getExtensions().textureBufferAny();
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        return ctx->es32Plus();
     default:
         break;
     }
@@ -719,13 +745,16 @@ bool textureParams(GL2Encoder* ctx, GLenum param) {
         return glesMajorVersion >= 3;
     case GL_DEPTH_STENCIL_TEXTURE_MODE:
         return glesMajorVersion >= 3 && glesMinorVersion >= 1;
+    case GL_TEXTURE_BORDER_COLOR:
+        return ctx->es32Plus() || ctx->getExtensions().textureBorderClampEXT;
+    case GL_TEXTURE_LOD_BIAS_QCOM:
+        return ctx->getExtensions().textureLodBiasQCOM;
     default:
         return false;
     }
 }
 
 bool samplerParams(GL2Encoder* ctx, GLenum param) {
-    (void)ctx;
     switch(param) {
         case GL_TEXTURE_MAX_ANISOTROPY_EXT:
         case GL_TEXTURE_MIN_FILTER:
@@ -738,6 +767,8 @@ bool samplerParams(GL2Encoder* ctx, GLenum param) {
         case GL_TEXTURE_COMPARE_MODE:
         case GL_TEXTURE_COMPARE_FUNC:
             return true;
+        case GL_TEXTURE_BORDER_COLOR:
+            return ctx->es32Plus() || ctx->getExtensions().textureBorderClampEXT;
         default:
             return false;
     }
@@ -1067,6 +1098,10 @@ bool colorRenderableFormat(GL2Encoder* ctx, GLenum internalformat) {
     case GL_RGB16F:
         return glesMajorVersion >= 3 && ctx->hasExtension("GL_EXT_color_buffer_half_float");
         break;
+    case GL_R16_EXT:
+    case GL_RG16_EXT:
+    case GL_RGBA16_EXT:
+        return glesMajorVersion >= 3 && ctx->getExtensions().textureNorm16EXT;
     }
     return false;
 }
@@ -1327,6 +1362,10 @@ bool shaderType(GL2Encoder* ctx, GLenum type) {
         return true;
     case GL_COMPUTE_SHADER:
         return glesMajorVersion >= 3 && glesMinorVersion >= 1;
+    case GL_GEOMETRY_SHADER:
+    case GL_TESS_CONTROL_SHADER:
+    case GL_TESS_EVALUATION_SHADER:
+        return ctx->es32Plus();
     }
     return false;
 }
@@ -1339,6 +1378,8 @@ bool internalFormatTarget(GL2Encoder* ctx, GLenum target) {
         return true;
     case GL_TEXTURE_2D_MULTISAMPLE:
         return glesMajorVersion >= 3 && glesMinorVersion >= 1;
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        return ctx->es32Plus();
     }
     return false;
 }
@@ -1401,13 +1442,28 @@ bool allowedBlendEquation(GLenum eq) {
         case GL_FUNC_REVERSE_SUBTRACT:
         case GL_MIN:
         case GL_MAX:
+        case GL_MULTIPLY:
+        case GL_SCREEN:
+        case GL_OVERLAY:
+        case GL_DARKEN:
+        case GL_LIGHTEN:
+        case GL_COLORDODGE:
+        case GL_COLORBURN:
+        case GL_HARDLIGHT:
+        case GL_SOFTLIGHT:
+        case GL_DIFFERENCE:
+        case GL_EXCLUSION:
+        case GL_HSL_HUE:
+        case GL_HSL_SATURATION:
+        case GL_HSL_COLOR:
+        case GL_HSL_LUMINOSITY:
             return true;
         default:
             return false;
     }
 }
 
-bool allowedBlendFunc(GLenum func) {
+bool allowedBlendFunc(GL2Encoder* ctx, GLenum func) {
     switch (func) {
         case GL_ZERO:
         case GL_ONE:
@@ -1425,6 +1481,11 @@ bool allowedBlendFunc(GLenum func) {
         case GL_ONE_MINUS_CONSTANT_ALPHA:
         case GL_SRC_ALPHA_SATURATE:
             return true;
+        case GL_SRC1_COLOR_EXT:
+        case GL_ONE_MINUS_SRC1_COLOR_EXT:
+        case GL_SRC1_ALPHA_EXT:
+        case GL_ONE_MINUS_SRC1_ALPHA_EXT:
+            return ctx->getExtensions().blendFuncExtendedEXT;
         default:
             return false;
     }
@@ -1451,7 +1512,10 @@ bool allowedFrontFace(GLenum mode) {
     }
 }
 
-bool allowedEnable(int majorVersion, int minorVersion, GLenum cap) {
+bool allowedEnable(GL2Encoder* ctx, GLenum cap) {
+    int majorVersion = ctx->majorVersion();
+    int minorVersion = ctx->minorVersion();
+    const Extensions& ext = ctx->getExtensions();
     switch (cap) {
         case GL_CULL_FACE:
         case GL_POLYGON_OFFSET_FILL:
@@ -1468,9 +1532,33 @@ bool allowedEnable(int majorVersion, int minorVersion, GLenum cap) {
             return majorVersion >= 3;
         case GL_SAMPLE_MASK:
             return majorVersion >= 3 && minorVersion >= 1;
+        case GL_SAMPLE_SHADING:
+            return ctx->es32Plus() || ext.sampleShadingOES;
+        case GL_DEBUG_OUTPUT:
+        case GL_DEBUG_OUTPUT_SYNCHRONOUS:
+            return ctx->es32Plus() || ctx->hasExtension("GL_KHR_debug");
+        case GL_CLIP_DISTANCE0_EXT:
+        case GL_CLIP_DISTANCE1_EXT:
+        case GL_CLIP_DISTANCE2_EXT:
+        case GL_CLIP_DISTANCE3_EXT:
+        case GL_CLIP_DISTANCE4_EXT:
+        case GL_CLIP_DISTANCE5_EXT:
+        case GL_CLIP_DISTANCE6_EXT:
+        case GL_CLIP_DISTANCE7_EXT:
+            return ext.clipCullDistanceEXT;
+        case GL_DEPTH_CLAMP_EXT:
+            return ext.depthClampEXT;
+        case GL_FRAMEBUFFER_SRGB_EXT:
+            return ext.sRGBWriteControlEXT;
+        case GL_MULTISAMPLE_EXT:
+        case GL_SAMPLE_ALPHA_TO_ONE_EXT:
+            return ext.multisampleCompatibilityEXT;
+        case GL_POLYGON_OFFSET_POINT_NV:
+        case GL_POLYGON_OFFSET_LINE_NV:
+            return ext.polygonModeNV;
         default:
             GFXSTREAM_WARNING("error cap: 0x%x is invalid.", cap);
-	    return false;
+            return false;
     }
 }
 
@@ -1535,6 +1623,16 @@ bool allowedGetProgram(int majorVersion, int minorVersion, GLenum pname) {
         case GL_PROGRAM_SEPARABLE:
         case GL_ACTIVE_ATOMIC_COUNTER_BUFFERS:
             return majorVersion > 2 && minorVersion > 0;
+        case GL_GEOMETRY_VERTICES_OUT:
+        case GL_GEOMETRY_INPUT_TYPE:
+        case GL_GEOMETRY_OUTPUT_TYPE:
+        case GL_GEOMETRY_SHADER_INVOCATIONS:
+        case GL_TESS_CONTROL_OUTPUT_VERTICES:
+        case GL_TESS_GEN_MODE:
+        case GL_TESS_GEN_SPACING:
+        case GL_TESS_GEN_VERTEX_ORDER:
+        case GL_TESS_GEN_POINT_MODE:
+            return majorVersion > 3 || (majorVersion == 3 && minorVersion >= 2);
         default:
             return false;
     }
@@ -1608,21 +1706,28 @@ bool allowedGetRenderbufferParameter(GLenum pname) {
     }
 }
 
-bool allowedQueryTarget(GLenum target) {
+bool allowedQueryTarget(GL2Encoder* ctx, GLenum target) {
     switch (target) {
         case GL_ANY_SAMPLES_PASSED:
         case GL_ANY_SAMPLES_PASSED_CONSERVATIVE:
         case GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN:
             return true;
+        case GL_PRIMITIVES_GENERATED:
+            return ctx->es32Plus();
+        case GL_TIME_ELAPSED_EXT:
+        case GL_TIMESTAMP_EXT:
+            return ctx->getExtensions().disjointTimerQueryEXT;
         default:
             return false;
     }
 }
 
-bool allowedQueryParam(GLenum pname) {
+bool allowedQueryParam(GL2Encoder* ctx, GLenum pname) {
     switch (pname) {
         case GL_CURRENT_QUERY:
             return true;
+        case GL_QUERY_COUNTER_BITS_EXT:
+            return ctx->getExtensions().disjointTimerQueryEXT;
         default:
             return false;
     }

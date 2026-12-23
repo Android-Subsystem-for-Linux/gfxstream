@@ -32,6 +32,7 @@
 #include <GLES2/gl2ext.h>
 #include <GLES3/gl3.h>
 #include <GLES3/gl31.h>
+#include <GLES3/gl32.h>
 
 using gfxstream::guest::AutoReadLock;
 using gfxstream::guest::AutoWriteLock;
@@ -145,6 +146,8 @@ void GLClientState::init() {
     mBoundQueryValidity_AnySamplesPassed.valid = false;
     mBoundQueryValidity_AnySamplesPassedConservative.valid = false;
     mBoundQueryValidity_TransformFeedbackPrimitivesWritten.valid = false;
+    mBoundQueryValidity_PrimitivesGenerated.valid = false;
+    mBoundQueryValidity_TimeElapsed.valid = false;
 }
 
 GLClientState::GLClientState()
@@ -556,6 +559,14 @@ bool GLClientState::tryBind(GLenum target, GLuint id) {
                 mBoundQueryValidity_TransformFeedbackPrimitivesWritten.id = 0;
                 mBoundQueryValidity_TransformFeedbackPrimitivesWritten.valid = false;
                 break;
+            case GL_PRIMITIVES_GENERATED:
+                mBoundQueryValidity_PrimitivesGenerated.id = 0;
+                mBoundQueryValidity_PrimitivesGenerated.valid = false;
+                break;
+            case GL_TIME_ELAPSED_EXT:
+                mBoundQueryValidity_TimeElapsed.id = 0;
+                mBoundQueryValidity_TimeElapsed.valid = false;
+                break;
             default:
                 GFXSTREAM_FATAL("Target 0x%x not yet supported in new state tracking model", target);
         }
@@ -569,6 +580,8 @@ bool GLClientState::tryBind(GLenum target, GLuint id) {
         case GL_ANY_SAMPLES_PASSED:
         case GL_ANY_SAMPLES_PASSED_CONSERVATIVE:
         case GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN:
+        case GL_PRIMITIVES_GENERATED:
+        case GL_TIME_ELAPSED_EXT:
             if (!queryExistence(ObjectType::Query, id)) {
                 return false;
             }
@@ -596,6 +609,14 @@ bool GLClientState::tryBind(GLenum target, GLuint id) {
         mBoundQueryValidity_TransformFeedbackPrimitivesWritten.id = id;
         mBoundQueryValidity_TransformFeedbackPrimitivesWritten.valid = true;
         break;
+    case GL_PRIMITIVES_GENERATED:
+        mBoundQueryValidity_PrimitivesGenerated.id = id;
+        mBoundQueryValidity_PrimitivesGenerated.valid = true;
+        break;
+    case GL_TIME_ELAPSED_EXT:
+        mBoundQueryValidity_TimeElapsed.id = id;
+        mBoundQueryValidity_TimeElapsed.valid = true;
+        break;
     default:
         GFXSTREAM_ERROR("Target 0x%x not yet supported in new state tracking model", target);
         abort();
@@ -613,6 +634,10 @@ bool GLClientState::isBoundTargetValid(GLenum target) {
         return mBoundQueryValidity_AnySamplesPassedConservative.valid;
     case GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN:
         return mBoundQueryValidity_TransformFeedbackPrimitivesWritten.valid;
+    case GL_PRIMITIVES_GENERATED:
+        return mBoundQueryValidity_PrimitivesGenerated.valid;
+    case GL_TIME_ELAPSED_EXT:
+        return mBoundQueryValidity_TimeElapsed.valid;
     default:
         GFXSTREAM_FATAL("Target 0x%x not yet supported in new state tracking model", target);
         abort();
@@ -627,6 +652,10 @@ bool GLClientState::isQueryBound(GLenum target) {
         return mBoundQueryValidity_AnySamplesPassedConservative.valid;
     case GL_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN:
         return mBoundQueryValidity_TransformFeedbackPrimitivesWritten.valid;
+    case GL_PRIMITIVES_GENERATED:
+        return mBoundQueryValidity_PrimitivesGenerated.valid;
+    case GL_TIME_ELAPSED_EXT:
+        return mBoundQueryValidity_TimeElapsed.valid;
     default:
         return false;
     }
@@ -641,6 +670,12 @@ bool GLClientState::isQueryObjectActive(GLuint id) {
         return true;
     if (mBoundQueryValidity_TransformFeedbackPrimitivesWritten.valid &&
         (id == mBoundQueryValidity_TransformFeedbackPrimitivesWritten.id))
+        return true;
+    if (mBoundQueryValidity_PrimitivesGenerated.valid &&
+        (id == mBoundQueryValidity_PrimitivesGenerated.id))
+        return true;
+    if (mBoundQueryValidity_TimeElapsed.valid &&
+        (id == mBoundQueryValidity_TimeElapsed.id))
         return true;
     return false;
 }
@@ -1449,6 +1484,12 @@ GLenum GLClientState::bindTexture(GLenum target, GLuint texture,
     case GL_TEXTURE_BUFFER_OES:
         m_tex.activeUnit->texture[TEXTURE_BUFFER] = texture;
         break;
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+        m_tex.activeUnit->texture[TEXTURE_CUBE_MAP_ARRAY] = texture;
+        break;
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        m_tex.activeUnit->texture[TEXTURE_2D_MULTISAMPLE_ARRAY] = texture;
+        break;
     }
 
     if (firstUse) {
@@ -1734,6 +1775,10 @@ GLuint GLClientState::getBoundTexture(GLenum target) const
         return m_tex.activeUnit->texture[TEXTURE_2D_MULTISAMPLE];
     case GL_TEXTURE_BUFFER_OES:
         return m_tex.activeUnit->texture[TEXTURE_BUFFER];
+    case GL_TEXTURE_CUBE_MAP_ARRAY:
+        return m_tex.activeUnit->texture[TEXTURE_CUBE_MAP_ARRAY];
+    case GL_TEXTURE_2D_MULTISAMPLE_ARRAY:
+        return m_tex.activeUnit->texture[TEXTURE_2D_MULTISAMPLE_ARRAY];
     default:
         return 0;
     }
