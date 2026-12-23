@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -51,11 +52,14 @@ using OnUnavailableReadCallback = std::function<AsgOnUnavailableReadStatus()>;
 using GetPtrCallback =
     std::function<char*(uint64_t)>;
 
+using OnNotifyGuestCallback = std::function<void()>;
+
 using GetConfigCallback = std::function<void()>;
 
 struct ConsumerCallbacks {
     OnUnavailableReadCallback onUnavailableRead;
     GetPtrCallback getPtr;
+    OnNotifyGuestCallback notifyGuest;
 };
 
 static constexpr const size_t kAsgConsumerRingStorageSize = 12288;
@@ -87,6 +91,9 @@ struct AsgConsumerCreateInfo {
 
     // If created from a virtio gpu context, the capset id.
     std::optional<uint32_t> virtioGpuCapsetId;
+
+    // Optional host-private flag set when the owning ASG context is tearing down.
+    const std::atomic<bool>* exiting = nullptr;
 };
 
 using ConsumerHandle = void*;

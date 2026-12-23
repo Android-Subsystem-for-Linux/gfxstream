@@ -261,6 +261,9 @@ struct stream_renderer_vulkan_info {
 VG_EXPORT int stream_renderer_vulkan_info(uint32_t res_handle,
                                           struct stream_renderer_vulkan_info* vulkan_info);
 
+VG_EXPORT int stream_renderer_asg_set_guest_notify_fd(uint32_t ctx_id, uint32_t res_handle,
+                                                      int event_fd);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif

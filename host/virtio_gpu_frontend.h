@@ -110,6 +110,7 @@ class VirtioGpuFrontend {
 
     int exportFence(uint64_t fenceId, struct stream_renderer_handle* handle);
     int vulkanInfo(uint32_t res_handle, struct stream_renderer_vulkan_info* vulkan_info);
+    int setAsgGuestNotifyFd(uint32_t ctx_id, uint32_t res_handle, int event_fd);
 
     void setupWindow(void* nativeWindowHandle, int32_t windowX, int32_t windowY,
                      int32_t windowWidth, int32_t windowHeight, int32_t framebufferWidth,
@@ -128,10 +129,13 @@ class VirtioGpuFrontend {
 
     int processAddressSpaceCommandLocked(VirtioGpuContextId ctxId, const uint8_t* cmd_buffer,
                                          uint32_t cmd_buffer_size);
+    int processContextPing(VirtioGpuContextId ctxId, const uint8_t* cmd_buffer,
+                           uint32_t cmd_buffer_size);
     void detachResourceLocked(uint32_t ctxId, uint32_t resId);
     void unrefResourceLocked(uint32_t resId, std::optional<VirtioGpuResource>* removedResource);
     int destroyContextLocked(VirtioGpuContextId handle,
-                             std::optional<VirtioGpuContext>* removedContext);
+                             std::optional<VirtioGpuContext>* removedContext,
+                             std::vector<std::shared_ptr<RingBlob>>* retainedRingBlobs);
 
     int destroyVirtioGpuObjects();
 

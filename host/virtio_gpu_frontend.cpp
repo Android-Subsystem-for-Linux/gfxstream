@@ -170,8 +170,9 @@ VirtioGpuTimelines::FenceCompletionCallback VirtioGpuFrontend::getFenceCompletio
     };
 }
 
-int VirtioGpuFrontend::destroyContextLocked(VirtioGpuCtxId contextId,
-                                            std::optional<VirtioGpuContext>* removedContext) {
+int VirtioGpuFrontend::destroyContextLocked(
+    VirtioGpuCtxId contextId, std::optional<VirtioGpuContext>* removedContext,
+    std::vector<std::shared_ptr<RingBlob>>* retainedRingBlobs) {
     GFXSTREAM_DEBUG("ctxid: %u", contextId);
 
     auto contextIt = mContexts.find(contextId);
@@ -179,23 +180,42 @@ int VirtioGpuFrontend::destroyContextLocked(VirtioGpuCtxId contextId,
         GFXSTREAM_ERROR("failed to destroy context %d: context not found", contextId);
         return -EINVAL;
     }
-    *removedContext = std::move(contextIt->second);
+    auto& context = contextIt->second;
+    if (retainedRingBlobs) {
+        retainedRingBlobs->reserve(context.AsgInstances().size());
+        for (const auto& [resourceId, _] : context.AsgInstances()) {
+            auto resourceIt = mResources.find(resourceId);
+            if (resourceIt != mResources.end()) {
+                if (auto ringBlob = resourceIt->second.ShareRingBlob()) {
+                    retainedRingBlobs->push_back(std::move(ringBlob));
+                }
+            }
+        }
+    }
+    for (const VirtioGpuResourceId resourceId : context.GetAttachedResources()) {
+        auto resourceIt = mResources.find(resourceId);
+        if (resourceIt != mResources.end()) {
+            resourceIt->second.DetachFromContext(contextId);
+        }
+    }
+    *removedContext = std::move(context);
     mContexts.erase(contextIt);
     return 0;
 }
 
 int VirtioGpuFrontend::destroyContext(VirtioGpuCtxId contextId) {
     std::optional<VirtioGpuContext> removed;
+    std::vector<std::shared_ptr<RingBlob>> retainedRingBlobs;
     {
         std::unique_lock<std::shared_mutex> lock(mStateMutex);
-        int ret = destroyContextLocked(contextId, &removed);
+        int ret = destroyContextLocked(contextId, &removed, &retainedRingBlobs);
         if (ret != 0) {
             return ret;
         }
     }
-    // Destroy and drop VirtioGpuContext outside mStateMutex so Close() and
-    // ~RenderChannelImpl() (which waits for RenderThread exit) never block
-    // concurrent frontend operations or deadlock on mStateMutex.
+    // Destroy and drop VirtioGpuContext outside mStateMutex while keeping ASG
+    // ring blobs mapped so a concurrent unrefResource() cannot unmap shared
+    // memory before RenderThread exits.
     if (removed) {
         removed->Destroy(get_gfxstream_address_space_ops());
     }
@@ -264,14 +284,89 @@ int VirtioGpuFrontend::processAddressSpaceCommandLocked(VirtioGpuCtxId ctxId,
     return 0;
 }
 
+int VirtioGpuFrontend::processContextPing(VirtioGpuCtxId ctxId, const uint8_t* cmd_buffer,
+                                          uint32_t cmd_buffer_size) {
+    gfxstream::gfxstreamContextPing contextPing = {};
+    if (!SafeDecode(contextPing, cmd_buffer, cmd_buffer_size)) {
+        GFXSTREAM_ERROR("failed to decode contextPing");
+        return -EINVAL;
+    }
+
+    uint32_t asgId = 0;
+    {
+        std::shared_lock<std::shared_mutex> lock(mStateMutex);
+        auto contextIt = mContexts.find(ctxId);
+        if (contextIt == mContexts.end()) {
+            GFXSTREAM_ERROR("ctx id %u not found", ctxId);
+            return -EINVAL;
+        }
+        auto asgIdOpt = contextIt->second.FindAddressSpaceGraphicsHandle(contextPing.resourceId);
+        if (!asgIdOpt) {
+            GFXSTREAM_ERROR(
+                "failed to ping ASG instance on context %u resource %u: ASG not found.", ctxId,
+                contextPing.resourceId);
+            return -EINVAL;
+        }
+        asgId = *asgIdOpt;
+    }
+
+    AddressSpaceDevicePingInfo ping = {
+        .metadata = ASG_NOTIFY_AVAILABLE,
+    };
+    get_gfxstream_address_space_ops().ping_at_hva(asgId, &ping);
+    return 0;
+}
+
+int VirtioGpuFrontend::setAsgGuestNotifyFd(uint32_t ctx_id, uint32_t res_handle, int event_fd) {
+    if (event_fd < 0) {
+        return -EINVAL;
+    }
+    uint32_t asgId = 0;
+    {
+        std::shared_lock<std::shared_mutex> lock(mStateMutex);
+        auto contextIt = mContexts.find(ctx_id);
+        if (contextIt == mContexts.end()) {
+#if !defined(_WIN32)
+            ::close(event_fd);
+#endif
+            return -ENOENT;
+        }
+        auto asgIdOpt = contextIt->second.FindAddressSpaceGraphicsHandle(res_handle);
+        if (!asgIdOpt) {
+#if !defined(_WIN32)
+            ::close(event_fd);
+#endif
+            return -ENOENT;
+        }
+        asgId = *asgIdOpt;
+    }
+
+    AddressSpaceDevicePingInfo ping = {
+        .size = static_cast<uint64_t>(event_fd),
+        .metadata = ASG_SET_GUEST_NOTIFY_FD,
+    };
+    get_gfxstream_address_space_ops().ping_at_hva(asgId, &ping);
+    if (ping.metadata != 0) {
+#if !defined(_WIN32)
+        ::close(event_fd);
+#endif
+        return -EINVAL;
+    }
+    return 0;
+}
+
 int VirtioGpuFrontend::processAddressSpaceCommand(VirtioGpuCtxId ctxId, const uint8_t* cmd_buffer,
                                                   uint32_t cmd_buffer_size) {
+    gfxstream::gfxstreamHeader header = {};
+    if (cmd_buffer && SafeDecode(header, cmd_buffer, cmd_buffer_size) &&
+        header.opCode == GFXSTREAM_CONTEXT_PING) {
+        return processContextPing(ctxId, cmd_buffer, cmd_buffer_size);
+    }
     std::unique_lock<std::shared_mutex> lock(mStateMutex);
     return processAddressSpaceCommandLocked(ctxId, cmd_buffer, cmd_buffer_size);
 }
 
 int VirtioGpuFrontend::processCommand(const struct stream_renderer_command* cmd) {
-    std::unique_lock<std::shared_mutex> lock(mStateMutex);
     if (!cmd) {
         GFXSTREAM_ERROR("missing command");
         return -EINVAL;
@@ -289,15 +384,21 @@ int VirtioGpuFrontend::processCommand(const struct stream_renderer_command* cmd)
         return -EINVAL;
     }
 
-    VirtioGpuRing ring = VirtioGpuRingGlobal{};
-    D("ctx: %u, ring: %s cmd_buffer: %p size: %d", cmd->ctx_id,
-      to_string(ring).c_str(), cmd_buffer, cmd_buffer_size);
-
     gfxstream::gfxstreamHeader header = {};
     if (!SafeDecode(header, cmd_buffer, cmd_buffer_size)) {
         GFXSTREAM_ERROR("failed to decode command header");
         return -EINVAL;
     }
+
+    if (header.opCode == GFXSTREAM_CONTEXT_PING) {
+        GFXSTREAM_TRACE_EVENT(GFXSTREAM_TRACE_STREAM_RENDERER_CATEGORY, "GFXSTREAM_CONTEXT_PING");
+        return processContextPing(cmd->ctx_id, cmd_buffer, cmd_buffer_size);
+    }
+
+    std::unique_lock<std::shared_mutex> lock(mStateMutex);
+    VirtioGpuRing ring = VirtioGpuRingGlobal{};
+    D("ctx: %u, ring: %s cmd_buffer: %p size: %d", cmd->ctx_id,
+      to_string(ring).c_str(), cmd_buffer, cmd_buffer_size);
 
     switch (header.opCode) {
         case GFXSTREAM_CONTEXT_CREATE:
@@ -697,8 +798,8 @@ void VirtioGpuFrontend::fillCaps(uint32_t set, void* caps) {
             memset(capset, 0, sizeof(*capset));
 
             capset->protocolVersion = 1;
-            capset->ringSize = 12288;
-            capset->bufferSize = 1048576;
+            capset->ringSize = gfxstream::kAsgConsumerRingStorageSize;
+            capset->bufferSize = kAsgWriteBufferSize;
 
             auto* fb = FrameBuffer::getFB();
             if (fb && fb->hasEmulationVk()) {
@@ -793,8 +894,8 @@ void VirtioGpuFrontend::fillCaps(uint32_t set, void* caps) {
                 reinterpret_cast<struct gfxstream::glesCapset*>(caps);
 
             capset->protocolVersion = 1;
-            capset->ringSize = 12288;
-            capset->bufferSize = 1048576;
+            capset->ringSize = gfxstream::kAsgConsumerRingStorageSize;
+            capset->bufferSize = kAsgWriteBufferSize;
             capset->blobAlignment = mPageSize;
             break;
         }
@@ -803,8 +904,8 @@ void VirtioGpuFrontend::fillCaps(uint32_t set, void* caps) {
                 reinterpret_cast<struct gfxstream::composerCapset*>(caps);
 
             capset->protocolVersion = 1;
-            capset->ringSize = 12288;
-            capset->bufferSize = 1048576;
+            capset->ringSize = gfxstream::kAsgConsumerRingStorageSize;
+            capset->bufferSize = kAsgWriteBufferSize;
             capset->blobAlignment = mPageSize;
             break;
         }
@@ -1054,8 +1155,23 @@ int VirtioGpuFrontend::vulkanInfo(uint32_t resourceId,
 int VirtioGpuFrontend::destroyVirtioGpuObjects() {
     std::vector<VirtioGpuResource> removedResources;
     std::vector<VirtioGpuContext> removedContexts;
+    std::vector<std::shared_ptr<RingBlob>> retainedRingBlobs;
     {
         std::unique_lock<std::shared_mutex> lock(mStateMutex);
+        std::vector<VirtioGpuCtxId> contextIds;
+        contextIds.reserve(mContexts.size());
+        for (auto& [contextId, _] : mContexts) {
+            contextIds.push_back(contextId);
+        }
+        removedContexts.reserve(contextIds.size());
+        for (const VirtioGpuCtxId contextId : contextIds) {
+            std::optional<VirtioGpuContext> removed;
+            if (destroyContextLocked(contextId, &removed, &retainedRingBlobs) == 0 && removed) {
+                removedContexts.push_back(std::move(*removed));
+            }
+        }
+        mContexts.clear();
+
         std::vector<VirtioGpuResourceId> resourceIds;
         resourceIds.reserve(mResources.size());
         for (auto& [resourceId, _] : mResources) {
@@ -1070,12 +1186,6 @@ int VirtioGpuFrontend::destroyVirtioGpuObjects() {
             }
         }
         mResources.clear();
-
-        removedContexts.reserve(mContexts.size());
-        for (auto& [_, context] : mContexts) {
-            removedContexts.push_back(std::move(context));
-        }
-        mContexts.clear();
     }
 
     // Stop all ASG render threads before unmapping/destroying their ring blobs.
@@ -1083,6 +1193,7 @@ int VirtioGpuFrontend::destroyVirtioGpuObjects() {
         context.Destroy(get_gfxstream_address_space_ops());
     }
     removedContexts.clear();
+    retainedRingBlobs.clear();
     for (auto& resource : removedResources) {
         resource.Destroy();
     }

@@ -243,6 +243,7 @@ void RendererImpl::addressSpaceGraphicsConsumerDestroy(void* consumer) {
             mAdditionalPostLoadRenderThreads.end());
     }
 
+    thread->requestExit();
     thread->cancelPausePreSnapshot();
     thread->waitForFinished();
     {

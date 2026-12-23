@@ -189,12 +189,12 @@ long ring_buffer_advance_read(
 
 uint32_t ring_buffer_calc_shift(uint32_t size) {
     uint32_t shift = 0;
-    while ((1 << shift) < size) {
+    while ((1u << shift) < size) {
         ++shift;
     }
 
     // if size is not a power of 2,
-    if ((1 << shift) > size) {
+    if ((1u << shift) > size) {
         --shift;
     }
     return shift;
@@ -428,11 +428,11 @@ void ring_buffer_yield() {
 #endif
 }
 
-static void ring_buffer_sleep() {
+static void ring_buffer_sleep_us(uint32_t us) {
 #ifdef _WIN32
-    Sleep(2);
+    Sleep((us + 999U) / 1000U);
 #else
-    usleep(2000);
+    usleep(us);
 #endif
 }
 
@@ -444,8 +444,8 @@ static uint64_t ring_buffer_curr_us() {
     return res;
 }
 
-static const uint32_t yield_backoff_us = 1000;
-static const uint32_t sleep_backoff_us = 2000;
+static const uint32_t spin_backoff_us = 200;
+static const uint32_t max_sleep_us = 1000;
 
 bool ring_buffer_wait_write(
     const struct ring_buffer* r,
@@ -454,24 +454,32 @@ bool ring_buffer_wait_write(
     uint64_t timeout_us) {
 
     uint64_t start_us = ring_buffer_curr_us();
-    uint64_t curr_wait_us;
+    uint64_t curr_wait_us = 0;
+    uint32_t iter = 0;
+    uint32_t sleep_us = 50;
 
     bool can_write =
         v ? ring_buffer_view_can_write(r, v, bytes) :
             ring_buffer_can_write(r, bytes);
 
     while (!can_write) {
+        ++iter;
+        if (curr_wait_us >= spin_backoff_us) {
+            ring_buffer_sleep_us(sleep_us);
+            if ((iter & 3U) == 0 && sleep_us < max_sleep_us) {
+                sleep_us <<= 1;
+                if (sleep_us > max_sleep_us) sleep_us = max_sleep_us;
+            }
+            curr_wait_us = ring_buffer_curr_us() - start_us;
+        } else {
 #ifdef __x86_64
-        _mm_pause();
+            _mm_pause();
+#elif defined(__aarch64__)
+            asm volatile("yield" ::: "memory");
 #endif
-        curr_wait_us = ring_buffer_curr_us() - start_us;
-
-        if (curr_wait_us > yield_backoff_us) {
-            ring_buffer_yield();
-        }
-
-        if (curr_wait_us > sleep_backoff_us) {
-            ring_buffer_sleep();
+            if (timeout_us != (uint64_t)-1 || (iter & 31U) == 0) {
+                curr_wait_us = ring_buffer_curr_us() - start_us;
+            }
         }
 
         if (curr_wait_us > timeout_us) {
@@ -493,27 +501,33 @@ bool ring_buffer_wait_read(
     uint64_t timeout_us) {
 
     uint64_t start_us = ring_buffer_curr_us();
-    uint64_t curr_wait_us;
+    uint64_t curr_wait_us = 0;
+    uint32_t iter = 0;
+    uint32_t sleep_us = 50;
 
     bool can_read =
         v ? ring_buffer_view_can_read(r, v, bytes) :
             ring_buffer_can_read(r, bytes);
 
     while (!can_read) {
-        // TODO(bohu): find aarch64 equivalent
+        ++iter;
+        if (curr_wait_us >= spin_backoff_us) {
+            ring_buffer_sleep_us(sleep_us);
+            ((struct ring_buffer*)r)->read_sleep_us_count += sleep_us;
+            if ((iter & 3U) == 0 && sleep_us < max_sleep_us) {
+                sleep_us <<= 1;
+                if (sleep_us > max_sleep_us) sleep_us = max_sleep_us;
+            }
+            curr_wait_us = ring_buffer_curr_us() - start_us;
+        } else {
 #ifdef __x86_64
-        _mm_pause();
+            _mm_pause();
+#elif defined(__aarch64__)
+            asm volatile("yield" ::: "memory");
 #endif
-        curr_wait_us = ring_buffer_curr_us() - start_us;
-
-        if (curr_wait_us > yield_backoff_us) {
-            ring_buffer_yield();
-            ((struct ring_buffer*)r)->read_yield_count++;
-        }
-
-        if (curr_wait_us > sleep_backoff_us) {
-            ring_buffer_sleep();
-            ((struct ring_buffer*)r)->read_sleep_us_count += 2000;
+            if (timeout_us != (uint64_t)-1 || (iter & 31U) == 0) {
+                curr_wait_us = ring_buffer_curr_us() - start_us;
+            }
         }
 
         if (curr_wait_us > timeout_us) {
@@ -609,6 +623,8 @@ uint32_t ring_buffer_read_fully_with_abort(
     while (processed < bytes) {
 #ifdef __x86_64
         _mm_pause();
+#elif defined(__aarch64__)
+        asm volatile("yield" ::: "memory");
 #endif
         if (bytes - processed < candidate_step) {
             candidate_step = bytes - processed;
